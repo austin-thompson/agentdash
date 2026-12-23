@@ -1,0 +1,127 @@
+package spool
+
+import (
+	"agentdash/internal/schema"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+const limit = 5 << 20
+
+func Path() (string, error) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "agentdash", "events.jsonl"), nil
+}
+
+// Serialize short operations including rotation. Readers keep independent offsets.
+func access(path string, fn func(*os.File) error) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	lock := path + ".lock"
+	for i := 0; ; i++ {
+		err := os.Mkdir(lock, 0700)
+		if err == nil {
+			break
+		}
+		if !os.IsExist(err) || i >= 40 {
+			return err
+		}
+		if info, err := os.Stat(lock); err == nil && time.Since(info.ModTime()) > time.Minute {
+			os.Remove(lock)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	defer os.Remove(lock)
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return fn(f)
+}
+func Append(path string, e schema.Event) error {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	if len(b) > 16384 {
+		return errors.New("oversize event")
+	}
+	return access(path, func(f *os.File) error {
+		n, err := f.Seek(0, io.SeekEnd)
+		if err != nil {
+			return err
+		}
+		if n+int64(len(b))+1 > limit {
+			if err = f.Truncate(0); err != nil {
+				return err
+			}
+			if _, err = f.Seek(0, 0); err != nil {
+				return err
+			}
+		} else if n > 0 {
+			var c [1]byte
+			if _, err = f.ReadAt(c[:], n-1); err != nil {
+				return err
+			}
+			if c[0] != '\n' {
+				b = append([]byte{'\n'}, b...)
+			}
+		}
+		_, err = f.Write(append(b, '\n'))
+		return err
+	})
+}
+func Clear(path string) error { return access(path, func(f *os.File) error { return f.Truncate(0) }) }
+
+type Reader struct {
+	Path   string
+	offset int64
+	marker []byte
+}
+
+func (r *Reader) Start() error {
+	return access(r.Path, func(f *os.File) error {
+		n, err := f.Seek(0, io.SeekEnd)
+		if err != nil {
+			return err
+		}
+		return r.mark(f, n)
+	})
+}
+func (r *Reader) mark(f *os.File, n int64) error {
+	r.offset = n
+	r.marker = make([]byte, min(n, 128))
+	_, err := f.ReadAt(r.marker, n-int64(len(r.marker)))
+	return err
+}
+func (r *Reader) Read() (events []schema.Event, err error) {
+	err = access(r.Path, func(f *os.File) error {
+		check := make([]byte, len(r.marker))
+		if _, err := f.ReadAt(check, r.offset-int64(len(check))); err != nil || !bytes.Equal(check, r.marker) {
+			r.offset = 0
+		}
+		b, err := io.ReadAll(io.NewSectionReader(f, r.offset, limit))
+		if err != nil {
+			return err
+		}
+		end := bytes.LastIndexByte(b, '\n') + 1
+		for _, line := range bytes.Split(b[:end], []byte{'\n'}) {
+			var e schema.Event
+			if len(line) > 0 && len(line) <= 16384 && json.Unmarshal(line, &e) == nil && e.Session != "" && e.Event != "" && !e.TS.IsZero() {
+				events = append(events, e)
+			}
+		}
+		return r.mark(f, r.offset+int64(end))
+	})
+	return
+}
