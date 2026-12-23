@@ -63,3 +63,7 @@ Events include timestamps, session and tool identifiers, folder basenames, optio
 ## Development
 
 Run `go test ./...` and `go vet ./...`. Keep fixtures synthetic. The meter source interface also accommodates future snapshot files or network polling. Claude Code, OpenRouter, local runtimes and gateways are future possibilities. No additional provider credentials are used today.
+
+## License
+
+Licensed under the [MIT License](LICENSE).
