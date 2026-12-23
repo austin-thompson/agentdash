@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -32,11 +33,15 @@ func access(path string, fn func(*os.File) error) error {
 		if err == nil {
 			break
 		}
-		if !os.IsExist(err) || i >= 40 {
+		exists := os.IsExist(err)
+		// Windows can deny creation while another writer's lock directory is being removed.
+		if i >= 40 || (!exists && !(runtime.GOOS == "windows" && os.IsPermission(err))) {
 			return err
 		}
-		if info, err := os.Stat(lock); err == nil && time.Since(info.ModTime()) > time.Minute {
-			os.Remove(lock)
+		if exists {
+			if info, err := os.Stat(lock); err == nil && time.Since(info.ModTime()) > time.Minute {
+				os.Remove(lock)
+			}
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
