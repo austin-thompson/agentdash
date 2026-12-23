@@ -7,6 +7,8 @@ import (
 	"agentdash/internal/spool"
 	tea "charm.land/bubbletea/v2"
 	"context"
+	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -15,6 +17,7 @@ type source struct {
 	api          adapters.Source
 	rows         []schema.Meter
 	failed, busy bool
+	usageOnly    bool
 	next         time.Time
 }
 type Model struct {
@@ -25,10 +28,30 @@ type Model struct {
 	now                             time.Time
 	verbose, bell, readFailed, seen bool
 	width, height                   int
+	codexHome, userHome             string
+	titles                          adapters.Titles
+	titlesBusy                      bool
+	nextTitles                      time.Time
+	showUsage                       bool
+	usageScroll                     int
 }
 
 func New(path, dir string, verbose, bell bool) *Model {
-	return &Model{sources: []source{{name: "agy", api: adapters.Agy{}}, {name: "Codex", api: &adapters.Codex{Dir: dir}}}, reader: &spool.Reader{Path: path}, states: sessions.Table{}, now: time.Now(), width: 44, height: 24, verbose: verbose, bell: bell}
+	userHome, _ := os.UserHomeDir()
+	agyBrain := ""
+	if userHome != "" {
+		agyBrain = filepath.Join(userHome, ".gemini", "antigravity-cli", "brain")
+	}
+	return &Model{
+		sources: []source{
+			{name: "agy", api: adapters.Agy{}},
+			{name: "Codex", api: &adapters.Codex{Dir: dir}},
+			{name: "Antigravity", api: &adapters.AgyUsage{Dir: agyBrain}, usageOnly: true},
+		},
+		reader: &spool.Reader{Path: path}, states: sessions.Table{}, now: time.Now(),
+		width: 44, height: 24, verbose: verbose, bell: bell,
+		codexHome: filepath.Dir(dir), userHome: userHome,
+	}
 }
 
 type result struct {
@@ -87,6 +110,22 @@ type batch struct {
 func (m *Model) tick() tea.Cmd {
 	return tea.Tick(650*time.Millisecond, func(time.Time) tea.Msg { events, err := m.reader.Read(); return batch{events, err} })
 }
+
+func (m *Model) pollTitles() tea.Cmd {
+	ids := make(map[string][]string)
+	for key := range m.states {
+		ids[key.Agent] = append(ids[key.Agent], key.Session)
+	}
+	if len(ids["codex"]) == 0 && len(ids["agy"]) == 0 {
+		return nil
+	}
+	m.titlesBusy = true
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return adapters.SessionTitles(ctx, m.codexHome, m.userHome, ids)
+	}
+}
 func (m *Model) Start() error { return m.reader.Start() }
 func (m *Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{m.tick()}
@@ -108,22 +147,38 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "v":
 			m.verbose = !m.verbose
+		case "u":
+			m.showUsage = !m.showUsage
+			m.usageScroll = 0
+		case "up":
+			if m.showUsage {
+				m.usageScroll = max(0, m.usageScroll-1)
+			}
+		case "down":
+			if m.showUsage {
+				m.usageScroll++
+			}
 		case "b":
 			m.bell = !m.bell
 		case "r":
+			m.nextTitles = time.Time{}
 			for i := range m.sources {
 				m.sources[i].next = time.Time{}
 			}
 		case "d":
 			for _, s := range m.states.List(m.now) {
-				if s.Alert != "" {
-					s.Alert = ""
+				if s.Alert() != "" {
+					s.Acknowledge()
 					break
 				}
 			}
 		}
 	case result:
 		m.accept(v)
+	case adapters.Titles:
+		m.titles = v
+		m.titlesBusy = false
+		m.nextTitles = m.now.Add(10 * time.Second)
 	case batch:
 		m.readFailed = v.err != nil
 		ring := false
@@ -141,6 +196,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, tea.Raw("\a"))
 		}
 		cmds = append(cmds, m.tick())
+	}
+	if !m.titlesBusy && !m.now.Before(m.nextTitles) {
+		cmds = append(cmds, m.pollTitles())
 	}
 	for i, s := range m.sources {
 		if !s.busy && !m.now.Before(s.next) {

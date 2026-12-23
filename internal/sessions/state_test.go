@@ -34,3 +34,31 @@ func TestParallelTools(t *testing.T) {
 		t.Fatal("lost concurrent tool")
 	}
 }
+
+func TestParallelPermissionRequests(t *testing.T) {
+	states := Table{}
+	now := time.Now()
+	for _, step := range []struct {
+		event, id, status string
+		ring              bool
+	}{
+		{"PreToolUse", "b", "RUNNING", false},
+		{"PermissionRequest", "a", "WAITING", true},
+		{"PostToolUse", "b", "WAITING", false},
+		{"PermissionRequest", "c", "WAITING", false},
+		{"PreToolUse", "a", "WAITING", false},
+		{"Error", "a", "WAITING", true},
+		{"PostToolUse", "c", "ACTIVE", false},
+		{"PermissionRequest", "d", "WAITING", true},
+	} {
+		ring := states.Apply(schema.Event{Event: step.event, ID: step.id, TS: now})
+		if status := states[Key{}].Status(now); status != step.status || ring != step.ring {
+			t.Fatalf("%s %s: status = %q, ring = %t; want %q, %t", step.event, step.id, status, ring, step.status, step.ring)
+		}
+	}
+	states[Key{}].Acknowledge()
+	states.Apply(schema.Event{Event: "PreInvocation", TS: now})
+	if status := states[Key{}].Status(now); status != "ACTIVE" {
+		t.Fatalf("status after acknowledgement and model activity = %q", status)
+	}
+}
