@@ -3,18 +3,25 @@
 A terminal dashboard for keeping an eye on AI agents in a 40–50 column split. See remaining quota, spot permission requests and follow local tool activity without leaving the terminal.
 
 ```text
-AGENTDASH   5h left/reset weekly/reset
-Gemini       41% 3h56m     84% 6d16h
-Claude/GPT  100% —        100% —
-Codex 32s    72% 1h42m     63% 3d08h
-Local 5h tokens   ~1240000
-─ SESSIONS  2
-WAITING    6s codex api 8c233e
-RUNNING   12s agy web c620db
-─ ACTIVITY
-19:04:12 codex WAITING
-19:04:06 agy Shell command
-q quit  v all  b bell  d ack  r refresh
+AGENTDASH
+QUOTA · remaining / reset
+               5h             Weekly
+Gemini        41% / 3h56m    84% / 6d16h
+Claude/GPT   100% / —       100% / —
+Codex (32s)   72% / 1h42m    63% / 3d08h
+
+LOCAL TOKENS (5h)
+Codex        ~1.2M
+Antigravity  ~840.0k
+
+SESSIONS (2)
+WAITING    6s  codex  api  8c233e
+RUNNING   12s  agy    web  c620db
+
+ACTIVITY
+19:04:12  codex  WAITING
+19:04:06  agy    Shell command
+q quit  u usage  v all  b bell  d ack  r
 ```
 
 Illustrative output. Early development. No hosted service or dashboard account required.
@@ -43,6 +50,7 @@ Meters work independently of hooks. [Connect the activity feed](docs/hooks.md) t
 - `agentdash --verbose` includes reads, model invocations and tool completions. Toggle with **v**. All events update session state.
 - `agentdash --bell` rings on entry to waiting or error. Toggle with **b** and acknowledge the newest alert with **d**.
 - **r** requests a refresh. **q** exits. Polls run independently about every 50 seconds with a 20-second timeout.
+- **u** switches between sessions and five-hour token usage by model. Use **↑** and **↓** to scroll usage.
 - `agentdash --once` prints plain meters and returns nonzero on incomplete polls. `agentdash doctor` shows local paths. Redact these before sharing.
 - `agentdash --clear` truncates the shared local spool for all viewers and exits. Open viewers keep their in-memory state.
 
@@ -50,9 +58,13 @@ Meters work independently of hooks. [Connect the activity feed](docs/hooks.md) t
 
 Antigravity uses the signed-in `agy usage --json` command. Percentages indicate remaining quota. Reset times are countdowns. A dash means unavailable. Codex uses the newest recognized local rate-limit snapshot from recently modified rollout files. Its age is shown beside the label. OLD means the snapshot is at least ten minutes old or a reset has passed. Remote activity may be missing. Low headroom (20% or less) is highlighted.
 
-Local tokens approximate the last five hours using per-event totals, skipping repeats of a cumulative count within a file. Forks, missing records and copied rollouts can distort the estimate. This number does not predict a subscription cap. The reader checks file metadata under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) and incrementally reads recently modified rollouts.
+Local token estimates cover the last five hours. Codex uses token events under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) and attributes them to the observed turn model. Repeated cumulative counts within a file are skipped. Antigravity CLI uses completed model steps in local conversation transcripts and counts cache reads as part of input. The usage view shows input, output, cached input, and reasoning output where the records provide them. Forks, missing records, and copied logs can distort the estimates. These totals do not predict subscription caps.
 
 Unanswered tools become quiet after five minutes of silence and disappear after fifteen. Other sessions idle after 90 seconds and expire after ten minutes. Stop briefly highlights completion. Alerts stay until acknowledged or superseded. A silent session may still be working.
+
+Session rows show a local conversation title when available, shortened to fit the pane. Codex titles come from its session name index. Antigravity CLI titles come from its local conversation summaries database and require Python 3 on PATH. When a title is unavailable, the row shows the workspace and the last six characters of the session ID. Titles are displayed in the viewer and stay out of the event spool.
+
+Session rows also show the last observed model and reasoning effort when available. Codex uses turn metadata. Antigravity uses the model reported by hooks and recognizes effort suffixes such as `-medium`.
 
 ## Local data
 

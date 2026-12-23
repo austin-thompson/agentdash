@@ -27,4 +27,27 @@ type Meter struct {
 	Observed time.Time
 	Status   string
 	Mode     string
+	Usage    *UsageSummary
+}
+
+type SessionModel struct {
+	Model, Effort string
+}
+
+type TokenCounts struct {
+	Total, Input, Output, Cached, Reasoning int64
+}
+
+func (c TokenCounts) Add(other TokenCounts) TokenCounts {
+	return TokenCounts{
+		Total: c.Total + other.Total, Input: c.Input + other.Input,
+		Output: c.Output + other.Output, Cached: c.Cached + other.Cached,
+		Reasoning: c.Reasoning + other.Reasoning,
+	}
+}
+
+type UsageSummary struct {
+	Agent    string
+	Models   map[string]TokenCounts
+	Sessions map[string]SessionModel
 }

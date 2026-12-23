@@ -18,14 +18,44 @@ func TestPools(t *testing.T) {
 }
 func TestRollout(t *testing.T) {
 	c := Codex{Dir: t.TempDir()}
-	line := `{"timestamp":"` + time.Now().UTC().Format(time.RFC3339Nano) + `","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":100},"last_token_usage":{"total_tokens":12}},"rate_limits":{"primary":{"window_minutes":300,"used_percent":21}}}}` + "\n"
-	if err := os.WriteFile(filepath.Join(c.Dir, "rollout-test.jsonl"), []byte(line+line), 0600); err != nil {
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	line := `{"timestamp":"` + stamp + `","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":100},"last_token_usage":{"total_tokens":12,"input_tokens":8,"output_tokens":4,"cached_input_tokens":3,"reasoning_output_tokens":2}},"rate_limits":{"primary":{"window_minutes":300,"used_percent":21}}}}` + "\n"
+	metadata := `{"type":"session_meta","payload":{"id":"codex-session"}}` + "\n" +
+		`{"timestamp":"` + stamp + `","type":"turn_context","payload":{"model":"test-model","effort":"high"}}` + "\n"
+	if err := os.WriteFile(filepath.Join(c.Dir, "rollout-test.jsonl"), []byte(metadata+line+line), 0600); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
 		rows, err := c.Poll(context.Background())
 		if err != nil || rows[0].Windows[0].Value != 79 || rows[1].Windows[0].Value != 12 {
 			t.Fatal(rows, err)
+		}
+		usage := rows[1].Usage
+		if usage.Sessions["codex-session"].Effort != "high" || usage.Models["test-model"].Cached != 3 || usage.Models["test-model"].Reasoning != 2 {
+			t.Fatal(usage)
+		}
+	}
+}
+
+func TestAgyUsage(t *testing.T) {
+	a := AgyUsage{Dir: t.TempDir()}
+	dir := filepath.Join(a.Dir, "session", ".system_generated", "logs")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	line := `{"created_at":"` + stamp + `","type":"PLANNER_RESPONSE","status":"DONE","step_index":1,"model":"gemini-test-medium","input_tokens":5,"cache_read_tokens":12,"output_tokens":3}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "transcript.jsonl"), []byte(line+line), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		rows, err := a.Poll(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		usage := rows[0].Usage.Models["gemini-test-medium"]
+		if usage.Total != 20 || usage.Input != 17 || usage.Output != 3 || usage.Cached != 12 {
+			t.Fatal(usage)
 		}
 	}
 }

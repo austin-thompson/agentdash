@@ -20,14 +20,18 @@ type window struct {
 	Reset   int64    `json:"resets_at"`
 }
 type usage struct {
-	Tokens int64 `json:"total_tokens"`
+	Tokens    int64 `json:"total_tokens"`
+	Input     int64 `json:"input_tokens"`
+	Output    int64 `json:"output_tokens"`
+	Cached    int64 `json:"cached_input_tokens"`
+	Reasoning int64 `json:"reasoning_output_tokens"`
 }
 type record struct {
 	Timestamp time.Time
 	Type      string
 	Payload   struct {
-		Type string
-		Info *struct {
+		Type, ID, Model, Effort string
+		Info                    *struct {
 			Total *usage `json:"total_token_usage"`
 			Last  *usage `json:"last_token_usage"`
 		}
@@ -38,14 +42,18 @@ type record struct {
 	}
 }
 type point struct {
-	at time.Time
-	n  int64
+	at     time.Time
+	model  string
+	tokens schema.TokenCounts
 }
 type fileState struct {
-	offset int64
-	total  int64
-	points []point
-	latest schema.Meter
+	offset  int64
+	total   int64
+	points  []point
+	latest  schema.Meter
+	id      string
+	model   schema.SessionModel
+	modelAt time.Time
 }
 type Codex struct {
 	Dir   string
@@ -60,14 +68,26 @@ func Home() (string, error) {
 	return filepath.Join(d, ".codex"), err
 }
 func (f *fileState) ingest(line []byte, cut time.Time) {
-	if !bytes.Contains(line, []byte("token_count")) {
+	if !bytes.Contains(line, []byte("token_count")) && !bytes.Contains(line, []byte("turn_context")) && !bytes.Contains(line, []byte("session_meta")) {
 		return
 	}
 	var r record
-	if json.Unmarshal(line, &r) != nil || r.Type != "event_msg" || r.Payload.Type != "token_count" || r.Timestamp.IsZero() {
+	if json.Unmarshal(line, &r) != nil {
 		return
 	}
 	p := r.Payload
+	switch r.Type {
+	case "session_meta":
+		f.id = p.ID
+		return
+	case "turn_context":
+		f.model = schema.SessionModel{Model: p.Model, Effort: p.Effort}
+		f.modelAt = r.Timestamp
+		return
+	}
+	if r.Type != "event_msg" || p.Type != "token_count" || r.Timestamp.IsZero() {
+		return
+	}
 	if l := p.Limits; l != nil && (l.ID == "" || l.ID == "codex") && r.Timestamp.After(f.latest.Observed) {
 		m := schema.Meter{Label: "Codex", Observed: r.Timestamp, Status: "ok", Mode: "snapshot"}
 		for _, w := range []window{l.Primary, l.Secondary} {
@@ -99,7 +119,10 @@ func (f *fileState) ingest(line []byte, cut time.Time) {
 		f.total = n
 	}
 	if !r.Timestamp.Before(cut) {
-		f.points = append(f.points, point{r.Timestamp, p.Info.Last.Tokens})
+		u := p.Info.Last
+		f.points = append(f.points, point{r.Timestamp, f.model.Model, schema.TokenCounts{
+			Total: u.Tokens, Input: u.Input, Output: u.Output, Cached: u.Cached, Reasoning: u.Reasoning,
+		}})
 	}
 }
 func (f *fileState) read(ctx context.Context, path string, cut time.Time) error {
@@ -141,7 +164,9 @@ func (c *Codex) Poll(ctx context.Context) ([]schema.Meter, error) {
 	now := time.Now()
 	cut := now.Add(-5 * time.Hour)
 	latest := schema.Meter{Label: "Codex", Status: "missing"}
-	var count int64
+	summary := &schema.UsageSummary{Agent: "codex", Models: map[string]schema.TokenCounts{}, Sessions: map[string]schema.SessionModel{}}
+	modelTimes := map[string]time.Time{}
+	seen := map[string]bool{}
 	partial := false
 	// Date partitions are based on session start. Include older, still-active sessions by mtime.
 	err := filepath.WalkDir(c.Dir, func(path string, d os.DirEntry, err error) error {
@@ -168,6 +193,7 @@ func (c *Codex) Poll(ctx context.Context) ([]schema.Meter, error) {
 			return nil
 		}
 		f := c.files[path]
+		seen[path] = true
 		if f == nil {
 			f = &fileState{}
 			c.files[path] = f
@@ -178,10 +204,15 @@ func (c *Codex) Poll(ctx context.Context) ([]schema.Meter, error) {
 		if f.latest.Observed.After(latest.Observed) {
 			latest = f.latest
 		}
+		at, exists := modelTimes[f.id]
+		if f.id != "" && f.model.Model != "" && (!exists || f.modelAt.After(at)) {
+			modelTimes[f.id] = f.modelAt
+			summary.Sessions[f.id] = f.model
+		}
 		kept := f.points[:0]
 		for _, p := range f.points {
 			if !p.at.Before(cut) {
-				count += p.n
+				summary.Models[p.model] = summary.Models[p.model].Add(p.tokens)
 				kept = append(kept, p)
 			}
 		}
@@ -191,7 +222,12 @@ func (c *Codex) Poll(ctx context.Context) ([]schema.Meter, error) {
 	if err != nil {
 		return nil, errors.New("rollouts unavailable")
 	}
-	local := schema.Meter{Label: "Local 5h tokens", Status: "ok", Observed: now, Windows: []schema.Window{{Name: "5h", Value: float64(count), Unit: "tokens"}}}
+	for path := range c.files {
+		if !seen[path] {
+			delete(c.files, path)
+		}
+	}
+	local := usageMeter("Codex", now, summary)
 	if partial {
 		local.Status = "error"
 	}

@@ -8,57 +8,76 @@ import (
 
 type Key struct{ Agent, Node, Session string }
 type State struct {
-	Last  schema.Event
-	Tools map[string]int
-	Alert string
+	Last    schema.Event
+	Tools   map[string]int
+	Model   string
+	waiting map[string]struct{}
+	failed  bool
 }
 type Table map[Key]*State
+
+func (s *State) Alert() string {
+	if len(s.waiting) > 0 {
+		return "WAITING"
+	}
+	if s.failed {
+		return "ERROR"
+	}
+	return ""
+}
+
+func (s *State) Acknowledge() {
+	clear(s.waiting)
+	s.failed = false
+}
 
 func (t Table) Apply(e schema.Event) bool {
 	k := Key{e.Agent, e.Node, e.Session}
 	s := t[k]
 	if s == nil {
-		s = &State{Tools: map[string]int{}}
+		s = &State{Tools: map[string]int{}, waiting: map[string]struct{}{}}
 		t[k] = s
 	}
-	old := s.Alert
+	wasWaiting, wasFailed := len(s.waiting) > 0, s.failed
 	s.Last = e
+	if e.Model != "" {
+		s.Model = e.Model
+	}
 	id := e.ID
 	if id == "" {
 		id = e.Tool
 	}
 	switch e.Event {
 	case "Notification", "PermissionRequest":
-		s.Alert = "WAITING"
+		s.waiting[id] = struct{}{}
 	case "PreToolUse":
-		s.Alert = ""
+		delete(s.waiting, id)
+		s.failed = false
 		if e.ID != "" {
 			s.Tools[id] = 1
 		} else {
 			s.Tools[id]++
 		}
 	case "PostToolUse", "Error":
+		delete(s.waiting, id)
 		if s.Tools[id] <= 1 {
 			delete(s.Tools, id)
 		} else {
 			s.Tools[id]--
 		}
-		s.Alert = ""
-		if e.Event == "Error" {
-			s.Alert = "ERROR"
-		}
+		s.failed = e.Event == "Error"
 	case "Stop", "UserPromptSubmit":
 		clear(s.Tools)
-		s.Alert = ""
+		s.Acknowledge()
 	case "PreInvocation":
-		s.Alert = ""
+		s.failed = false
 	}
-	return s.Alert != "" && s.Alert != old
+	return (!wasWaiting && len(s.waiting) > 0) || (!wasFailed && s.failed)
 }
 func (s *State) Status(now time.Time) string {
 	age := now.Sub(s.Last.TS)
-	if s.Alert != "" {
-		return s.Alert
+	if alert := s.Alert(); alert != "" {
+		return alert
 	}
 	if len(s.Tools) > 0 {
 		if age >= 15*time.Minute {
@@ -94,8 +113,9 @@ func (t Table) List(now time.Time) []*State {
 	}
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i], out[j]
-		if (a.Alert == "") != (b.Alert == "") {
-			return a.Alert != ""
+		aAlert, bAlert := a.Alert(), b.Alert()
+		if (aAlert == "") != (bAlert == "") {
+			return aAlert != ""
 		}
 		return a.Last.TS.After(b.Last.TS)
 	})
