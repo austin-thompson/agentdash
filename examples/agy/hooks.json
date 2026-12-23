@@ -1,0 +1,38 @@
+{
+  "agentdash": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "agentdash emit --agent agy --event PreToolUse"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "agentdash emit --agent agy --event PostToolUse"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "agentdash emit --agent agy --event Stop"
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "agentdash emit --agent agy --event PreInvocation"
+      }
+    ]
+  }
+}
