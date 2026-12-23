@@ -1,0 +1,5 @@
+/bin/
+/agentdash
+*.exe
+*.jsonl
+.DS_Store
