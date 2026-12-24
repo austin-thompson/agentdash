@@ -54,7 +54,10 @@ func access(path string, fn func(*os.File) error) error {
 	return fn(f)
 }
 func Append(path string, e schema.Event) error {
-	b, err := json.Marshal(e)
+	b, err := json.Marshal(struct {
+		schema.Event
+		Version int `json:"schema"`
+	}{e, 1})
 	if err != nil {
 		return err
 	}
@@ -109,6 +112,24 @@ func (r *Reader) mark(f *os.File, n int64) error {
 	_, err := f.ReadAt(r.marker, n-int64(len(r.marker)))
 	return err
 }
+func decode(line []byte) (schema.Event, error) {
+	var row struct {
+		schema.Event
+		Version json.RawMessage `json:"schema"`
+	}
+	if err := json.Unmarshal(line, &row); err != nil {
+		return schema.Event{}, err
+	}
+	if row.Version != nil && string(row.Version) != "1" {
+		return schema.Event{}, errors.New("unsupported spool schema")
+	}
+	e := row.Event
+	if e.Session == "" || e.Event == "" || e.TS.IsZero() {
+		return schema.Event{}, errors.New("incomplete spool event")
+	}
+	return e, nil
+}
+
 func (r *Reader) Read() (events []schema.Event, err error) {
 	err = access(r.Path, func(f *os.File) error {
 		check := make([]byte, len(r.marker))
@@ -121,8 +142,10 @@ func (r *Reader) Read() (events []schema.Event, err error) {
 		}
 		end := bytes.LastIndexByte(b, '\n') + 1
 		for _, line := range bytes.Split(b[:end], []byte{'\n'}) {
-			var e schema.Event
-			if len(line) > 0 && len(line) <= 16384 && json.Unmarshal(line, &e) == nil && e.Session != "" && e.Event != "" && !e.TS.IsZero() {
+			if len(line) == 0 || len(line) > 16384 {
+				continue
+			}
+			if e, err := decode(line); err == nil {
 				events = append(events, e)
 			}
 		}

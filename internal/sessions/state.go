@@ -32,7 +32,7 @@ func (s *State) Acknowledge() {
 }
 
 func (t Table) Apply(e schema.Event) bool {
-	k := Key{e.Agent, e.Node, e.Session}
+	k := Key{e.Agent, e.Node, string(e.Session)}
 	s := t[k]
 	if s == nil {
 		s = &State{Tools: map[string]int{}, waiting: map[string]struct{}{}}

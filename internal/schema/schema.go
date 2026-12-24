@@ -2,10 +2,12 @@ package schema
 
 import "time"
 
+type SessionID string
+
 type Event struct {
 	TS      time.Time `json:"ts"`
 	Agent   string    `json:"agent"`
-	Session string    `json:"session_id"`
+	Session SessionID `json:"session_id"`
 	Node    string    `json:"node,omitempty"`
 	CWD     string    `json:"cwd"`
 	Event   string    `json:"event"`

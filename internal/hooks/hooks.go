@@ -42,7 +42,7 @@ func Normalize(data []byte, agent, event, node string) (schema.Event, error) {
 	if Safe(p.Session) == "" || agent == "" || event == "" {
 		return e, errors.New("missing hook identity")
 	}
-	e = schema.Event{TS: time.Now().UTC(), Agent: Safe(agent), Node: Safe(node), Session: Safe(p.Session), Event: Safe(event), CWD: Safe(path.Base(strings.ReplaceAll(p.CWD, "\\", "/"))), Tool: Safe(p.Tool), ID: Safe(p.ID), Model: Safe(p.Model)}
+	e = schema.Event{TS: time.Now().UTC(), Agent: Safe(agent), Node: Safe(node), Session: schema.SessionID(Safe(p.Session)), Event: Safe(event), CWD: Safe(path.Base(strings.ReplaceAll(p.CWD, "\\", "/"))), Tool: Safe(p.Tool), ID: Safe(p.ID), Model: Safe(p.Model)}
 	var response struct{ Success *bool }
 	_ = json.Unmarshal(p.ToolResponse, &response)
 	if p.Error != "" || (response.Success != nil && !*response.Success) || event == "PostToolUseFailure" {
