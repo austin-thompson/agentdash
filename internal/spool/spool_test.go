@@ -54,3 +54,17 @@ func TestTail(t *testing.T) {
 	wg.Wait()
 	check(6)
 }
+
+func TestVersions(t *testing.T) {
+	const fields = `"ts":"2026-01-01T00:00:00Z","session_id":"a","event":"Stop"}`
+	for _, prefix := range []string{"{", `{"schema":1,`} {
+		if _, err := decode([]byte(prefix + fields)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, prefix := range []string{`{"schema":null,`, `{"schema":2,`} {
+		if _, err := decode([]byte(prefix + fields)); err == nil {
+			t.Fatal("accepted invalid schema")
+		}
+	}
+}
