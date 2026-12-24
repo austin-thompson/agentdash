@@ -102,9 +102,9 @@ func TestUsageAndSessionModels(t *testing.T) {
 		t.Fatal(out)
 	}
 	m.showUsage = true
-	m.height = 6
+	m.height = 8
 	out = ansi.Strip(m.render(false))
-	for _, want := range []string{"TOKENS BY MODEL (5h)", "codex test-model  ~100", "in 60 · out 40", "reasoning 10", "u sessions"} {
+	for _, want := range []string{"TOKENS BY MODEL (5h)", "CODEX", "test-model", "~100", "in 60 · out 40", "reasoning 10", "u sessions"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in %q", want, out)
 		}
@@ -128,8 +128,9 @@ func TestQuotaAndTokenSections(t *testing.T) {
 		}}
 	}
 	out := m.render(true)
-	want := "AGENTDASH\nQUOTA · remaining / reset\n               5h             Weekly\n" +
-		"Gemini        98% / 4h31m    80% / 6d00h\n\n" +
+	want := "AGENTDASH\nQUOTA · remaining / reset\n             5h             Weekly\n" +
+		"Gemini       98% / 4h31m    80% / 6d00h\n" +
+		"             ██████████     ████████░░\n\n" +
 		"LOCAL TOKENS (5h)\nCodex        ~1.2M\nAntigravity  ~1.2M"
 	if out != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
@@ -142,5 +143,29 @@ func TestQuotaAndTokenSections(t *testing.T) {
 	out = ansi.Strip(m.render(false))
 	if !strings.Contains(out, "WAITING") || !strings.Contains(out, "123456") || strings.Contains(out, "LOCAL TOKENS") {
 		t.Fatalf("short loaded pane hid the waiting session or its identity:\n%s", out)
+	}
+}
+
+func TestCostEstimatesInViews(t *testing.T) {
+	m := New("", "", false, false)
+	m.width = 44
+	m.sources[1].rows = []schema.Meter{{
+		Label: "Codex", Windows: []schema.Window{{Value: 25_069_100}},
+		Usage: &schema.UsageSummary{
+			Agent: "codex",
+			Models: map[string]schema.TokenCounts{
+				"gpt-6.3-astra": {Total: 25_069_100, Input: 25_000_000, Cached: 24_700_000, Output: 69_100},
+			},
+		},
+	}}
+	out := m.render(true)
+	if !strings.Contains(out, "Codex        ~25.1M   ~$4.15") {
+		t.Fatalf("missing provider cost estimate:\n%s", out)
+	}
+	m.showUsage = true
+	m.height = 10
+	out = ansi.Strip(m.render(false))
+	if !strings.Contains(out, "CODEX") || !strings.Contains(out, "gpt-6.3-astra") || !strings.Contains(out, "~25.1M   ~$4.15") {
+		t.Fatalf("missing model cost estimate:\n%s", out)
 	}
 }

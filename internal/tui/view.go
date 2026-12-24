@@ -2,10 +2,12 @@ package tui
 
 import (
 	"agentdash/internal/hooks"
+	"agentdash/internal/pricing"
 	"agentdash/internal/schema"
 	"charm.land/lipgloss/v2"
 	"fmt"
 	"github.com/charmbracelet/x/ansi"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -44,8 +46,35 @@ func quotaRow(label, fiveHour, weekly string) string {
 	return strings.TrimRight(fmt.Sprintf("%-11s  %-12s   %s", label, fiveHour, weekly), " ")
 }
 
+func quotaBar(pct float64, width int) string {
+	clamped := max(0.0, min(100.0, pct))
+	filled := int(math.Round(clamped / 100.0 * float64(width)))
+	filled = max(0, min(width, filled))
+	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
+}
+
+func quotaBarLine(r schema.Meter) (string, bool) {
+	if r.Usage != nil || r.Status == "missing" || len(r.Windows) == 0 {
+		return "", false
+	}
+	bars := map[string]string{"5h": "", "weekly": ""}
+	for _, w := range r.Windows {
+		if w.Name == "5h" || w.Name == "weekly" {
+			bars[w.Name] = quotaBar(w.Value, 10)
+		}
+	}
+	if bars["5h"] == "" && bars["weekly"] == "" {
+		return "", false
+	}
+	return quotaRow("", bars["5h"], bars["weekly"]), true
+}
+
 func meterLine(r schema.Meter, now time.Time) (string, string) {
 	if r.Usage != nil {
+		cost := ""
+		if usd, ok := pricing.EstimateSummary(r.Usage); ok {
+			cost = pricing.FormatUSD(usd)
+		}
 		switch r.Status {
 		case "missing":
 			return r.Label + "  no local logs", "dim"
@@ -54,9 +83,17 @@ func meterLine(r schema.Meter, now time.Time) (string, string) {
 		case "error":
 			return r.Label + "  incomplete data", "ERROR"
 		case "stale":
-			return r.Label + "  ~" + tokenCount(r.Windows[0].Value) + " (cached)", "dim"
+			tok := "~" + tokenCount(r.Windows[0].Value)
+			if cost != "" {
+				return fmt.Sprintf("%-11s  %-8s %s (cached)", r.Label, tok, cost), "dim"
+			}
+			return fmt.Sprintf("%-11s  %s (cached)", r.Label, tok), "dim"
 		default:
-			return fmt.Sprintf("%-11s  %s", r.Label, "~"+tokenCount(r.Windows[0].Value)), "dim"
+			tok := "~" + tokenCount(r.Windows[0].Value)
+			if cost != "" {
+				return fmt.Sprintf("%-11s  %-8s %s", r.Label, tok, cost), "dim"
+			}
+			return fmt.Sprintf("%-11s  %s", r.Label, tok), "dim"
 		}
 	}
 	if r.Status == "missing" {
@@ -65,7 +102,7 @@ func meterLine(r schema.Meter, now time.Time) (string, string) {
 	if r.Status == "error" && len(r.Windows) == 0 {
 		return r.Label + "   incomplete data", "ERROR"
 	}
-	cells := map[string]string{"5h": "   —", "weekly": "   —"}
+	cells := map[string]string{"5h": "—", "weekly": "—"}
 	tone := r.Status
 	for _, w := range r.Windows {
 		reset := "—"
@@ -75,7 +112,7 @@ func meterLine(r schema.Meter, now time.Time) (string, string) {
 				tone = "stale"
 			}
 		}
-		cells[w.Name] = fmt.Sprintf("%4s / %s", fmt.Sprintf("%.0f%%", w.Value), reset)
+		cells[w.Name] = fmt.Sprintf("%.0f%% / %s", w.Value, reset)
 	}
 	label := r.Label
 	if r.Mode == "snapshot" {
@@ -84,9 +121,6 @@ func meterLine(r schema.Meter, now time.Time) (string, string) {
 			tone = "stale"
 		}
 		label += " (" + duration(age) + ")"
-	}
-	if tone == "stale" {
-		label = r.Label + " OLD"
 	}
 	if r.Status == "error" {
 		tone = "ERROR"
@@ -102,6 +136,8 @@ func (m *Model) render(plain bool) string {
 		if !plain {
 			style := lipgloss.NewStyle()
 			switch tone {
+			case "title":
+				style = style.Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("14")).Padding(0, 1)
 			case "head":
 				style = style.Bold(true).Foreground(lipgloss.Color("14"))
 			case "ERROR":
@@ -118,10 +154,24 @@ func (m *Model) render(plain bool) string {
 		lines = append(lines, s)
 	}
 	detailView := m.showUsage && !plain
-	add("head", "AGENTDASH")
+	showRules := !plain && m.height >= 12
+	addSection := func(title string) {
+		add("head", title)
+		if showRules {
+			add("dim", strings.Repeat("─", min(max(1, m.width), 40)))
+		}
+	}
+	if plain {
+		add("head", "AGENTDASH")
+	} else {
+		add("title", "AGENTDASH")
+		if showRules {
+			add("", "")
+		}
+	}
 	if !detailView {
-		add("head", "QUOTA · remaining / reset")
-		add("head", quotaRow("", "  5h", "  Weekly"))
+		addSection("QUOTA · remaining / reset")
+		add("head", quotaRow("", "5h", "Weekly"))
 	}
 	for _, s := range m.sources {
 		if s.usageOnly && len(s.rows) == 0 {
@@ -156,18 +206,18 @@ func (m *Model) render(plain bool) string {
 				tone = "dim"
 			}
 			add(tone, line)
-			if r.Mode == "snapshot" && tone == "stale" {
-				add("dim", "  snapshot age "+duration(m.now.Sub(r.Observed)))
+			if bar, ok := quotaBarLine(r); ok {
+				add(tone, bar)
 			}
 		}
 	}
 	if detailView {
-		add("head", "TOKENS BY MODEL (5h)")
+		addSection("TOKENS BY MODEL (5h)")
 		details := usageLines(usage, m.width)
 		available := max(0, m.height-len(lines)-1)
 		m.usageScroll = min(m.usageScroll, max(0, len(details)-available))
 		for _, line := range details[m.usageScroll:min(len(details), m.usageScroll+available)] {
-			add("", line)
+			add(line.tone, line.text)
 		}
 		return finishPane(lines, m.height, m.width, "q quit  u sessions  ↑↓ scroll  r refresh")
 	}
@@ -177,7 +227,7 @@ func (m *Model) render(plain bool) string {
 		if plain || m.height >= len(lines)+len(usage)+10 {
 			add("", "")
 		}
-		add("head", "LOCAL TOKENS (5h)")
+		addSection("LOCAL TOKENS (5h)")
 		for _, r := range usage {
 			line, tone := meterLine(r, m.now)
 			add(tone, line)
@@ -204,7 +254,7 @@ func (m *Model) render(plain bool) string {
 	if spaced {
 		add("", "")
 	}
-	add("head", fmt.Sprintf("SESSIONS (%d)", len(states)))
+	addSection(fmt.Sprintf("SESSIONS (%d)", len(states)))
 	if m.readFailed {
 		add("ERROR", "Cannot read event spool")
 	}
@@ -263,7 +313,7 @@ func (m *Model) render(plain bool) string {
 	if spaced {
 		add("", "")
 	}
-	add("head", "ACTIVITY"+mode)
+	addSection("ACTIVITY" + mode)
 	for i := len(m.feed) - 1; i >= 0 && len(lines) < m.height-1; i-- {
 		e := m.feed[i]
 		if !m.verbose && !hooks.Visible(e) {
@@ -306,14 +356,47 @@ func sessionModelLabel(hookModel string, details schema.SessionModel, agent stri
 	return model
 }
 
-func usageLines(meters []schema.Meter, width int) []string {
-	var lines []string
+type styledLine struct {
+	tone, text string
+}
+
+func alignedRow(left, right string, width int) string {
+	target := min(max(width, 1), 44)
+	rw := ansi.StringWidth(right)
+	avail := max(0, target-rw-2)
+	left = ansi.Truncate(hooks.Safe(left), avail, "…")
+	pad := max(2, target-ansi.StringWidth(left)-rw)
+	return left + strings.Repeat(" ", pad) + right
+}
+
+func usageLines(meters []schema.Meter, width int) []styledLine {
+	var lines []styledLine
 	for _, r := range meters {
+		if r.Usage == nil || (len(r.Usage.Models) == 0 && r.Status != "error" && r.Status != "stale") {
+			continue
+		}
+		if len(lines) > 0 {
+			lines = append(lines, styledLine{})
+		}
+		provider := strings.ToUpper(r.Label)
+		if provider == "" {
+			provider = strings.ToUpper(r.Usage.Agent)
+		}
+		if len(r.Windows) > 0 {
+			costStr := "—"
+			if usd, ok := pricing.EstimateSummary(r.Usage); ok {
+				costStr = pricing.FormatUSD(usd)
+			}
+			right := fmt.Sprintf("%7s  %7s", "~"+tokenCount(r.Windows[0].Value), costStr)
+			lines = append(lines, styledLine{"head", alignedRow(provider, right, width)})
+		} else {
+			lines = append(lines, styledLine{"head", provider})
+		}
 		if r.Status == "error" {
-			lines = append(lines, r.Usage.Agent+" · incomplete data")
+			lines = append(lines, styledLine{"ERROR", "  incomplete data"})
 		}
 		if r.Status == "stale" {
-			lines = append(lines, r.Usage.Agent+" · cached data")
+			lines = append(lines, styledLine{"dim", "  cached data"})
 		}
 		models := make([]string, 0, len(r.Usage.Models))
 		for name := range r.Usage.Models {
@@ -332,11 +415,14 @@ func usageLines(meters []schema.Meter, width int) []string {
 			if label == "" {
 				label = "Unknown model"
 			}
-			total := "  ~" + tokenCount(float64(count.Total))
-			label = hooks.Safe(r.Usage.Agent + " " + label)
-			lines = append(lines, ansi.Truncate(label, max(0, width-ansi.StringWidth(total)), "…")+total)
+			costStr := "—"
+			if usd, ok := pricing.Estimate(model, count); ok {
+				costStr = pricing.FormatUSD(usd)
+			}
+			right := fmt.Sprintf("%7s  %7s", "~"+tokenCount(float64(count.Total)), costStr)
+			lines = append(lines, styledLine{"", alignedRow(label, right, width)})
 			if count.Input != 0 || count.Output != 0 {
-				lines = append(lines, "  in "+tokenCount(float64(count.Input))+" · out "+tokenCount(float64(count.Output)))
+				lines = append(lines, styledLine{"dim", "  in " + tokenCount(float64(count.Input)) + " · out " + tokenCount(float64(count.Output))})
 			}
 			var extra []string
 			if count.Cached != 0 {
@@ -346,12 +432,12 @@ func usageLines(meters []schema.Meter, width int) []string {
 				extra = append(extra, "reasoning "+tokenCount(float64(count.Reasoning)))
 			}
 			if len(extra) != 0 {
-				lines = append(lines, "  "+strings.Join(extra, " · "))
+				lines = append(lines, styledLine{"dim", "  " + strings.Join(extra, " · ")})
 			}
 		}
 	}
 	if len(lines) == 0 {
-		return []string{"No local model usage in this window"}
+		return []styledLine{{"dim", "No local model usage in this window"}}
 	}
 	return lines
 }
