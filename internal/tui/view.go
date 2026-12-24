@@ -190,7 +190,7 @@ func (m *Model) render(plain bool) string {
 	sessionRows := max(1, len(states))
 	models := make([]string, len(states))
 	for i, s := range states {
-		detail := sessionModelLabel(s.Model, codexModels[s.Last.Session], s.Last.Agent)
+		detail := sessionModelLabel(s.Model, codexModels[string(s.Last.Session)], s.Last.Agent)
 		models[i] = detail
 		if detail != "" {
 			sessionRows++
@@ -239,7 +239,7 @@ func (m *Model) render(plain bool) string {
 		status := s.Status(m.now)
 		prefix := fmt.Sprintf("%-7s %5s  %s  ", status, duration(m.now.Sub(e.TS)), agentColumn(sessionAgent(e), agentWidth))
 		space := max(0, m.width-ansi.StringWidth(prefix))
-		label := sessionLabel(m.titles[e.Agent][e.Session], e, space)
+		label := sessionLabel(m.titles[e.Agent][string(e.Session)], e, space)
 		detail := models[i]
 		if showModelRows {
 			add(status, prefix+label)
@@ -247,7 +247,7 @@ func (m *Model) render(plain bool) string {
 				add("dim", strings.Repeat(" ", min(14, m.width/3))+detail)
 			}
 		} else if remaining := space - ansi.StringWidth(detail) - 2; detail != "" && remaining >= 8 {
-			compact := sessionLabel(m.titles[e.Agent][e.Session], e, remaining)
+			compact := sessionLabel(m.titles[e.Agent][string(e.Session)], e, remaining)
 			add(status, prefix+compact+"  "+detail)
 		} else {
 			add(status, prefix+label)
@@ -367,7 +367,7 @@ func sessionLabel(title string, e schema.Event, width int) string {
 	if title = strings.TrimSpace(hooks.Safe(title)); title != "" {
 		return ansi.Truncate(title, width, "…")
 	}
-	id := []rune(hooks.Safe(e.Session))
+	id := []rune(hooks.Safe(string(e.Session)))
 	suffix := string(id[max(0, len(id)-6):])
 	folder := hooks.Safe(e.CWD)
 	if space := width - ansi.StringWidth(suffix) - 2; folder != "" && space > 0 {
