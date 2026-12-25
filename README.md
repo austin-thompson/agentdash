@@ -29,22 +29,18 @@ q quit  u usage  v all  b bell  d ack  r
 
 Illustrative output. Early development. No hosted service or dashboard account required.
 
-## Build from source
+## Getting started
 
-Use Go 1.26 or newer. From the repository root in Git Bash on Windows or Bash on macOS and Linux, run the following. This puts the native binary in your user bin directory and updates PATH for this shell.
+Use Go 1.26 or newer. From the repository root in Git Bash on Windows or Bash on macOS and Linux, build and check the local executable. Go may download modules on the first build.
 
 ```bash
-go mod tidy
-go test ./...
-mkdir -p "$HOME/.local/bin"
-GOBIN="$(cd "$HOME/.local/bin" && pwd)" CGO_ENABLED=0 go install ./cmd/agentdash
-export PATH="$HOME/.local/bin:$PATH"
-agentdash doctor
-agentdash --once
-agentdash
+CGO_ENABLED=0 go build -o agentdash.exe ./cmd/agentdash
+./agentdash.exe --once
 ```
 
-On Git Bash, if Go requires a Windows absolute path, use `GOBIN="$(cygpath -w "$HOME/.local/bin")" CGO_ENABLED=0 go install ./cmd/agentdash`. For persistent use, add the export to your shell startup file. Restart agent processes after changing PATH. For terminal input problems under MinTTY try Git Bash inside Windows Terminal.
+Expect a plain-text quota summary. Unavailable providers can produce poll-failure rows. An incomplete poll exits with status 1. Run `./agentdash.exe` for the interactive dashboard and press **q** to exit. On macOS and Linux you can name the binary `agentdash`.
+
+To install on your Go binary path, run `CGO_ENABLED=0 go install ./cmd/agentdash`. Add the directory reported by `go env GOBIN` to PATH, or the `bin` directory under `go env GOPATH` if GOBIN is empty. For terminal input problems under MinTTY, try Git Bash inside Windows Terminal.
 
 ## Use
 
@@ -75,9 +71,18 @@ The viewer keeps 300 recent events in memory. The emitter writes a shared JSONL 
 
 Events include timestamps, session and tool identifiers, folder basenames, optional node and model labels, and event summaries. Treat these as private. Prompt bodies, command arguments, tool results and raw errors are omitted. No OAuth credentials, cost estimates, database or cross-machine transport are needed.
 
+## Verify
+
+From the repository root, run
+
+```bash
+go test ./...
+go vet ./...
+```
+
 ## Development
 
-Run `go test ./...` and `go vet ./...`. Keep fixtures synthetic. The meter source interface also accommodates future snapshot files or network polling. Claude Code, OpenRouter, local runtimes and gateways are future possibilities. No additional provider credentials are used today.
+Run `go mod tidy` when changing dependencies and review the module file diff. Keep fixtures synthetic. The meter source interface also accommodates future snapshot files or network polling. Claude Code, OpenRouter, local runtimes and gateways are future possibilities. No additional provider credentials are used today.
 
 ## License
 
