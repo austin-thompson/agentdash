@@ -3,6 +3,7 @@ package tui
 import (
 	"agentdash/internal/adapters"
 	"agentdash/internal/schema"
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"strings"
@@ -131,13 +132,11 @@ func TestQuotaAndTokenSections(t *testing.T) {
 		}}
 	}
 	out := m.render(true)
-	want := "AGENTDASH\nQUOTA · remaining / reset\n             5h             Weekly\n" +
-		"Gemini       98% / 4h31m    80% / 6d00h\n" +
-		"             ██████████     ████████░░\n" +
-		"             —\n" +
-		"Codex        77% / —        —\n" +
-		"             ████████░░\n" +
-		"             53s ago\n\n" +
+	want := "AGENTDASH\nQUOTA · remaining / reset\n               5h           Weekly\n" +
+		"Gemini         98% / 4h31m  80% / 6d00h\n" +
+		"               ██████████   ████████░░\n" +
+		"Codex          77% / —      —\n" +
+		"               ████████░░\n\n" +
 		"LOCAL TOKENS (5h)\nCodex        ~1.2M\nAntigravity  ~1.2M"
 	if out != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
@@ -151,6 +150,88 @@ func TestQuotaAndTokenSections(t *testing.T) {
 	out = ansi.Strip(m.render(false))
 	if !strings.Contains(out, "WAITING") || !strings.Contains(out, "123456") || strings.Contains(out, "LOCAL TOKENS") {
 		t.Fatalf("short loaded pane hid the waiting session or its identity:\n%s", out)
+	}
+}
+
+func TestQuotaFreshness(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		age  time.Duration
+		dots string
+	}{
+		{10*time.Minute - time.Second, ""},
+		{10 * time.Minute, "•"},
+		{time.Hour - time.Second, "•"},
+		{time.Hour, "••"},
+		{6*time.Hour - time.Second, "••"},
+		{6 * time.Hour, "•••"},
+	} {
+		if got := quotaDots(now.Add(-tc.age), now); got != tc.dots {
+			t.Errorf("age %v: got %q, want %q", tc.age, got, tc.dots)
+		}
+	}
+	if got := quotaDots(time.Time{}, now); got != "" {
+		t.Errorf("missing timestamp: got %q", got)
+	}
+}
+
+func TestQuotaHover(t *testing.T) {
+	m := New("", "", false, false)
+	m.width = 40
+	now := m.now
+	m.sources[0].rows = []schema.Meter{
+		{Label: "Claude/GPT", Observed: m.now.Add(-90 * time.Minute), Windows: []schema.Window{{Name: "5h", Value: 80}}},
+		{Label: "Gemini", Observed: m.now, Windows: []schema.Window{{Name: "5h", Value: 98}}},
+	}
+	m.sources[1].rows = []schema.Meter{{Label: "Codex", Status: "missing"}}
+	render := func() []string { return strings.Split(ansi.Strip(m.render(false)), "\n") }
+	rest := render()
+	if rest[5] != "Claude/GPT ••  80% / —      —" || rest[7] != "Gemini         98% / —      —" ||
+		rest[10] != "Last seen  • 10m+  •• 1h+  ••• 6h+" {
+		t.Fatalf("misaligned quota rows or missing key: %q", rest)
+	}
+	for _, tc := range []struct {
+		mouse tea.MouseMotionMsg
+		want  string
+	}{
+		{tea.MouseMotionMsg{X: 12, Y: 5}, "Last seen 1h 30m ago"},
+		{tea.MouseMotionMsg{X: 0, Y: 7}, "Last seen 0s ago"},
+		{tea.MouseMotionMsg{X: 0, Y: 9}, "Last seen unavailable"},
+		{tea.MouseMotionMsg{X: 15, Y: 5}, rest[m.height-1]},
+	} {
+		m.Update(tc.mouse)
+		m.now = now
+		got := render()
+		if strings.Join(got[:m.height-1], "\n") != strings.Join(rest[:m.height-1], "\n") || got[m.height-1] != tc.want {
+			t.Fatalf("hover at %v: %q", tc.mouse, got)
+		}
+	}
+	m.Update(tea.MouseMotionMsg{X: 0, Y: 5})
+	m.Update(tea.BlurMsg{})
+	if got := render()[m.height-1]; got != rest[m.height-1] {
+		t.Fatalf("hover persisted after blur: %q", got)
+	}
+	m.sources[0].rows[0].Observed = m.now
+	fresh := render()
+	if fresh[10] != "" || strings.Join(fresh[11:], "\n") != strings.Join(rest[11:], "\n") {
+		t.Fatalf("hiding the key moved the dashboard sections: %q", fresh)
+	}
+}
+
+func TestDemoQuota(t *testing.T) {
+	m := NewDemo()
+	if err := m.Start(); err != nil || m.Init() != nil {
+		t.Fatalf("demo started background reads: %v", err)
+	}
+	out, ok := m.Once()
+	if !ok || !strings.Contains(out, "Gemini • ") || !strings.Contains(out, "Claude/GPT •• ") ||
+		!strings.Contains(out, "Codex ••• ") || !strings.Contains(out, "Last seen") {
+		t.Fatalf("demo did not show all freshness tiers:\n%s", out)
+	}
+	_, cmd := m.Update(tea.KeyPressMsg(tea.Key{Code: 'r'}))
+	out, ok = m.Once()
+	if cmd != nil || !ok || strings.Contains(out, "•") {
+		t.Fatalf("demo refresh did not switch to fresh fixtures:\n%s", out)
 	}
 }
 
