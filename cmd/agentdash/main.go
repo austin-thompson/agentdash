@@ -67,14 +67,23 @@ func run() error {
 	verbose := flag.Bool("verbose", false, "show all events")
 	bell := flag.Bool("bell", false, "ring on waiting or errors")
 	once := flag.Bool("once", false, "print current meters and exit")
+	demo := flag.Bool("demo", false, "show synthetic quota readings; r toggles freshness")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return fmt.Errorf("unknown command")
 	}
+	if *clearFile && *demo {
+		return fmt.Errorf("--demo cannot be combined with --clear")
+	}
 	if *clearFile {
 		return spool.Clear(path)
 	}
-	model := tui.New(path, dir, *verbose, *bell)
+	var model *tui.Model
+	if *demo {
+		model = tui.NewDemo()
+	} else {
+		model = tui.New(path, dir, *verbose, *bell)
+	}
 	if *once {
 		out, ok := model.Once()
 		fmt.Println(out)

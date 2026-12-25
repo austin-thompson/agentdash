@@ -218,6 +218,23 @@ func TestQuotaHover(t *testing.T) {
 	}
 }
 
+func TestDemoQuota(t *testing.T) {
+	m := NewDemo()
+	if err := m.Start(); err != nil || m.Init() != nil {
+		t.Fatalf("demo started background reads: %v", err)
+	}
+	out, ok := m.Once()
+	if !ok || !strings.Contains(out, "Gemini • ") || !strings.Contains(out, "Claude/GPT •• ") ||
+		!strings.Contains(out, "Codex ••• ") || !strings.Contains(out, "Last seen") {
+		t.Fatalf("demo did not show all freshness tiers:\n%s", out)
+	}
+	_, cmd := m.Update(tea.KeyPressMsg(tea.Key{Code: 'r'}))
+	out, ok = m.Once()
+	if cmd != nil || !ok || strings.Contains(out, "•") {
+		t.Fatalf("demo refresh did not switch to fresh fixtures:\n%s", out)
+	}
+}
+
 func TestCostEstimatesInViews(t *testing.T) {
 	m := New("", "", false, false)
 	m.width = 44

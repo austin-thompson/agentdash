@@ -36,6 +36,7 @@ type Model struct {
 	usageScroll                     int
 	pointer                         tea.Mouse
 	hovering                        bool
+	demo, demoFresh                 bool
 }
 
 func New(path, dir string, verbose, bell bool) *Model {
@@ -82,6 +83,9 @@ func (m *Model) accept(r result) {
 	}
 }
 func (m *Model) Once() (string, bool) {
+	if m.demo {
+		return m.render(true), true
+	}
 	ch := make(chan result, len(m.sources))
 	for i := range m.sources {
 		cmd := m.poll(i)
@@ -128,8 +132,16 @@ func (m *Model) pollTitles() tea.Cmd {
 		return adapters.SessionTitles(ctx, m.codexHome, m.userHome, ids)
 	}
 }
-func (m *Model) Start() error { return m.reader.Start() }
+func (m *Model) Start() error {
+	if m.demo {
+		return nil
+	}
+	return m.reader.Start()
+}
 func (m *Model) Init() tea.Cmd {
+	if m.demo {
+		return nil
+	}
 	cmds := []tea.Cmd{m.tick()}
 	for i := range m.sources {
 		cmds = append(cmds, m.poll(i))
@@ -172,6 +184,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "b":
 			m.bell = !m.bell
 		case "r":
+			if m.demo {
+				m.demoFresh = !m.demoFresh
+				m.setDemoQuota()
+				break
+			}
 			m.nextTitles = time.Time{}
 			for i := range m.sources {
 				m.sources[i].next = time.Time{}
@@ -207,6 +224,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, tea.Raw("\a"))
 		}
 		cmds = append(cmds, m.tick())
+	}
+	if m.demo {
+		return m, nil
 	}
 	if !m.titlesBusy && !m.now.Before(m.nextTitles) {
 		cmds = append(cmds, m.pollTitles())

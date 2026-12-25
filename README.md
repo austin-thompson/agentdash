@@ -52,6 +52,7 @@ Meters work independently of hooks. [Connect the activity feed](docs/hooks.md) t
 - **r** requests a refresh. **q** exits. Polls run independently about every 50 seconds with a 20-second timeout.
 - **u** switches between sessions and five-hour token usage by model. Use **↑** and **↓** to scroll usage.
 - `agentdash --once` prints plain meters and returns nonzero on incomplete polls. `agentdash doctor` shows local paths. Redact these before sharing.
+- `agentdash --demo` shows synthetic quota readings with all three freshness tiers. Press **r** to toggle between fresh and stale readings and hover over a provider to inspect its age. Use `--demo --once` for a plain-text preview. Demo mode does not poll providers or read the event spool.
 - `agentdash --clear` truncates the shared local spool for all viewers and exits. Open viewers keep their in-memory state.
 
 ## Reading the display
