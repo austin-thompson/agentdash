@@ -120,6 +120,9 @@ func TestQuotaAndTokenSections(t *testing.T) {
 			{Name: "5h", Value: 98, Reset: m.now.Add(4*time.Hour + 31*time.Minute)},
 			{Name: "weekly", Value: 80, Reset: m.now.Add(6 * 24 * time.Hour)},
 		},
+	}, {
+		Label: "Codex", Mode: "snapshot", Observed: m.now.Add(-53 * time.Second),
+		Windows: []schema.Window{{Name: "5h", Value: 77}},
 	}}
 	for i, provider := range []string{"Codex", "Antigravity"} {
 		m.sources[i+1].rows = []schema.Meter{{
@@ -130,11 +133,16 @@ func TestQuotaAndTokenSections(t *testing.T) {
 	out := m.render(true)
 	want := "AGENTDASH\nQUOTA · remaining / reset\n             5h             Weekly\n" +
 		"Gemini       98% / 4h31m    80% / 6d00h\n" +
-		"             ██████████     ████████░░\n\n" +
+		"             ██████████     ████████░░\n" +
+		"             —\n" +
+		"Codex        77% / —        —\n" +
+		"             ████████░░\n" +
+		"             53s ago\n\n" +
 		"LOCAL TOKENS (5h)\nCodex        ~1.2M\nAntigravity  ~1.2M"
 	if out != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
 	}
+	m.sources[0].rows = m.sources[0].rows[:1]
 	m.sources[0].rows = append(m.sources[0].rows, schema.Meter{Label: "Claude/GPT", Status: "missing"})
 	m.sources[1].rows = append([]schema.Meter{{Label: "Codex", Status: "missing"}}, m.sources[1].rows...)
 	m.height = 11

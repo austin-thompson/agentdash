@@ -114,18 +114,13 @@ func meterLine(r schema.Meter, now time.Time) (string, string) {
 		}
 		cells[w.Name] = fmt.Sprintf("%.0f%% / %s", w.Value, reset)
 	}
-	label := r.Label
-	if r.Mode == "snapshot" {
-		age := now.Sub(r.Observed)
-		if age >= 10*time.Minute {
-			tone = "stale"
-		}
-		label += " (" + duration(age) + ")"
+	if r.Mode == "snapshot" && !r.Observed.IsZero() && now.Sub(r.Observed) >= 10*time.Minute {
+		tone = "stale"
 	}
 	if r.Status == "error" {
 		tone = "ERROR"
 	}
-	return quotaRow(label, cells["5h"], cells["weekly"]), tone
+	return quotaRow(r.Label, cells["5h"], cells["weekly"]), tone
 }
 func (m *Model) render(plain bool) string {
 	var lines []string
@@ -208,6 +203,11 @@ func (m *Model) render(plain bool) string {
 			add(tone, line)
 			if bar, ok := quotaBarLine(r); ok {
 				add(tone, bar)
+				age := "—"
+				if !r.Observed.IsZero() {
+					age = duration(max(0, m.now.Sub(r.Observed))) + " ago"
+				}
+				add("dim", quotaRow("", age, ""))
 			}
 		}
 	}
