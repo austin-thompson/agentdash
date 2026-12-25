@@ -83,10 +83,6 @@ go test ./...
 go vet ./...
 ```
 
-## Merge checks
-
-Pull requests into `main` require passing `test (ubuntu-latest)` and `test (windows-latest)`. The macOS job in Go checks is optional. A queued or running macOS job does not block a merge once the required checks and other branch rules are satisfied. [Go checks](.github/workflows/ci.yml) · [GitHub rules for main](https://github.com/austin-thompson/agentdash/rules?ref=refs%2Fheads%2Fmain)
-
 ## Development
 
 Run `go mod tidy` when changing dependencies and review the module file diff. Keep fixtures synthetic. The meter source interface also accommodates future snapshot files or network polling. Claude Code, OpenRouter, local runtimes and gateways are future possibilities. No additional provider credentials are used today.
