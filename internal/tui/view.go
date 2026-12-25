@@ -161,6 +161,7 @@ func (m *Model) render(plain bool) string {
 	var lines []string
 	var usage []schema.Meter
 	var codexModels map[string]schema.SessionModel
+	var hasQuotaRows bool
 	var showQuotaKey bool
 	footer := "q quit  u usage  v all  b bell  d ack  r"
 	add := func(tone, s string) {
@@ -239,6 +240,7 @@ func (m *Model) render(plain bool) string {
 			}
 			y := len(lines)
 			visible := plain || y < m.height-1
+			hasQuotaRows = hasQuotaRows || visible
 			dots := quotaDots(r.Observed, m.now)
 			showQuotaKey = showQuotaKey || (visible && dots != "")
 			labelWidth := ansi.StringWidth(hooks.Safe(r.Label))
@@ -254,8 +256,13 @@ func (m *Model) render(plain bool) string {
 			}
 		}
 	}
-	if showQuotaKey && (plain || len(lines) < m.height-1) {
-		add("dim", "Last seen  • 10m+  •• 1h+  ••• 6h+")
+	// Keep the sections below quota in place when readings cross a freshness tier.
+	if (plain && showQuotaKey) || (!plain && hasQuotaRows && len(lines)+5 <= m.height) {
+		key := ""
+		if showQuotaKey {
+			key = "Last seen  • 10m+  •• 1h+  ••• 6h+"
+		}
+		add("dim", key)
 	}
 	if detailView {
 		addSection("TOKENS BY MODEL (5h)")

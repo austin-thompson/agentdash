@@ -211,6 +211,11 @@ func TestQuotaHover(t *testing.T) {
 	if got := render()[m.height-1]; got != rest[m.height-1] {
 		t.Fatalf("hover persisted after blur: %q", got)
 	}
+	m.sources[0].rows[0].Observed = m.now
+	fresh := render()
+	if fresh[10] != "" || strings.Join(fresh[11:], "\n") != strings.Join(rest[11:], "\n") {
+		t.Fatalf("hiding the key moved the dashboard sections: %q", fresh)
+	}
 }
 
 func TestCostEstimatesInViews(t *testing.T) {
