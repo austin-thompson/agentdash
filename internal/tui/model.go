@@ -34,6 +34,8 @@ type Model struct {
 	nextTitles                      time.Time
 	showUsage                       bool
 	usageScroll                     int
+	pointer                         tea.Mouse
+	hovering                        bool
 }
 
 func New(path, dir string, verbose, bell bool) *Model {
@@ -141,6 +143,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = v.Width
 		m.height = v.Height
+		m.hovering = false
+	case tea.MouseMotionMsg:
+		m.pointer = tea.Mouse(v)
+		m.hovering = true
+	case tea.BlurMsg:
+		m.hovering = false
 	case tea.KeyPressMsg:
 		switch v.String() {
 		case "ctrl+c", "q":
@@ -150,6 +158,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "u":
 			m.showUsage = !m.showUsage
 			m.usageScroll = 0
+			m.hovering = false
+		case "esc":
+			m.hovering = false
 		case "up":
 			if m.showUsage {
 				m.usageScroll = max(0, m.usageScroll-1)
@@ -210,5 +221,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.render(false))
 	v.AltScreen = true
+	v.ReportFocus = true
+	if !m.showUsage {
+		v.MouseMode = tea.MouseModeAllMotion
+	}
 	return v
 }

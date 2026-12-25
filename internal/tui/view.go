@@ -43,7 +43,38 @@ func tokenCount(value float64) string {
 }
 
 func quotaRow(label, fiveHour, weekly string) string {
-	return strings.TrimRight(fmt.Sprintf("%-11s  %-12s   %s", label, fiveHour, weekly), " ")
+	return strings.TrimRight(fmt.Sprintf("%-14s %-12s %s", label, fiveHour, weekly), " ")
+}
+
+func quotaDots(observed, now time.Time) string {
+	age := now.Sub(observed)
+	switch {
+	case observed.IsZero() || age < 10*time.Minute:
+		return ""
+	case age < time.Hour:
+		return "•"
+	case age < 6*time.Hour:
+		return "••"
+	default:
+		return "•••"
+	}
+}
+
+func quotaLastSeen(observed, now time.Time) string {
+	if observed.IsZero() {
+		return "Last seen unavailable"
+	}
+	age := max(0, now.Sub(observed))
+	var elapsed string
+	switch {
+	case age >= 24*time.Hour:
+		elapsed = fmt.Sprintf("%dd %dh", int(age.Hours())/24, int(age.Hours())%24)
+	case age >= time.Hour:
+		elapsed = fmt.Sprintf("%dh %dm", int(age.Hours()), int(age.Minutes())%60)
+	default:
+		elapsed = duration(age)
+	}
+	return "Last seen " + elapsed + " ago"
 }
 
 func quotaBar(pct float64, width int) string {
@@ -96,6 +127,10 @@ func meterLine(r schema.Meter, now time.Time) (string, string) {
 			return fmt.Sprintf("%-11s  %s", r.Label, tok), "dim"
 		}
 	}
+	dots := quotaDots(r.Observed, now)
+	if dots != "" {
+		r.Label += " " + dots
+	}
 	if r.Status == "missing" {
 		return r.Label + "   no snapshot", "dim"
 	}
@@ -114,7 +149,7 @@ func meterLine(r schema.Meter, now time.Time) (string, string) {
 		}
 		cells[w.Name] = fmt.Sprintf("%.0f%% / %s", w.Value, reset)
 	}
-	if r.Mode == "snapshot" && !r.Observed.IsZero() && now.Sub(r.Observed) >= 10*time.Minute {
+	if r.Mode == "snapshot" && dots != "" {
 		tone = "stale"
 	}
 	if r.Status == "error" {
@@ -126,6 +161,8 @@ func (m *Model) render(plain bool) string {
 	var lines []string
 	var usage []schema.Meter
 	var codexModels map[string]schema.SessionModel
+	var showQuotaKey bool
+	footer := "q quit  u usage  v all  b bell  d ack  r"
 	add := func(tone, s string) {
 		s = ansi.Truncate(hooks.Safe(s), max(1, m.width), "…")
 		if !plain {
@@ -200,16 +237,25 @@ func (m *Model) render(plain bool) string {
 			if s.failed {
 				tone = "dim"
 			}
+			y := len(lines)
+			visible := plain || y < m.height-1
+			dots := quotaDots(r.Observed, m.now)
+			showQuotaKey = showQuotaKey || (visible && dots != "")
+			labelWidth := ansi.StringWidth(hooks.Safe(r.Label))
+			if dots != "" {
+				labelWidth += 1 + ansi.StringWidth(dots)
+			}
+			if !plain && visible && m.hovering && m.pointer.Y == y && m.pointer.X >= 0 && m.pointer.X < min(labelWidth, m.width) {
+				footer = quotaLastSeen(r.Observed, m.now)
+			}
 			add(tone, line)
 			if bar, ok := quotaBarLine(r); ok {
 				add(tone, bar)
-				age := "—"
-				if !r.Observed.IsZero() {
-					age = duration(max(0, m.now.Sub(r.Observed))) + " ago"
-				}
-				add("dim", quotaRow("", age, ""))
 			}
 		}
+	}
+	if showQuotaKey && (plain || len(lines) < m.height-1) {
+		add("dim", "Last seen  • 10m+  •• 1h+  ••• 6h+")
 	}
 	if detailView {
 		addSection("TOKENS BY MODEL (5h)")
@@ -325,7 +371,7 @@ func (m *Model) render(plain bool) string {
 		}
 		add(tone, e.TS.Local().Format("15:04:05")+"  "+agentColumn(e.Agent, 5)+"  "+e.Detail)
 	}
-	return finishPane(lines, m.height, m.width, "q quit  u usage  v all  b bell  d ack  r")
+	return finishPane(lines, m.height, m.width, footer)
 }
 
 func finishPane(lines []string, height, width int, footer string) string {

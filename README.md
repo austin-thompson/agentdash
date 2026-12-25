@@ -6,12 +6,13 @@ A terminal dashboard for keeping an eye on AI agents in a 40–50 column split. 
 AGENTDASH
 QUOTA · remaining / reset
                5h             Weekly
-Gemini        41% / 3h56m    84% / 6d16h
-             ████░░░░░░     ████████░░
-Claude/GPT   100% / —       100% / —
-             ██████████     ██████████
-Codex (32s)   72% / 1h42m    63% / 3d08h
-             ███████░░░     ██████░░░░
+Gemini         41% / 3h56m  84% / 6d16h
+               ████░░░░░░   ████████░░
+Claude/GPT     100% / —      100% / —
+               ██████████   ██████████
+Codex •        72% / 1h42m  63% / 3d08h
+               ███████░░░   ██████░░░░
+Last seen  • 10m+  •• 1h+  ••• 6h+
 
 LOCAL TOKENS (5h)
 Codex        ~1.2M  ~$0.42
@@ -55,7 +56,9 @@ Meters work independently of hooks. [Connect the activity feed](docs/hooks.md) t
 
 ## Reading the display
 
-Antigravity uses the signed-in `agy usage --json` command. Percentages indicate remaining quota. Reset times are countdowns. A dash means unavailable. Codex uses the newest recognized local rate-limit snapshot from recently modified rollout files. Its age is shown beside the label and highlighted once it is at least ten minutes old or a reset has passed. Remote activity may be missing. Low headroom (20% or less) is highlighted.
+Antigravity uses the signed-in `agy usage --json` command. Percentages indicate remaining quota. Reset times are countdowns. A dash means unavailable. Low headroom (20% or less) is highlighted.
+
+Quota freshness uses **Last seen** across providers. The dots mark readings at least 10 minutes (•), 1 hour (••), or 6 hours (•••) old. The key appears when a dot is visible. Hover over a provider name or its dots in a terminal with mouse tracking to see the exact age or `Last seen unavailable` in the footer. Move away or press **Esc** to dismiss it. Gemini and Claude/GPT use the poll observation time. Codex uses the newest recognized local rate-limit snapshot across sessions. Remote activity may be missing.
 
 Local token estimates cover the last five hours. Codex uses token events under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) and attributes them to the observed turn model. Repeated cumulative counts within a file are skipped. Antigravity CLI uses completed model steps in local conversation transcripts and counts cache reads as part of input. The usage view shows input, output, cached input, and reasoning output where the records provide them. Recognized models also display rough API-equivalent USD estimates (`~$X.XX`) using built-in per-token rates that account for cached input; unmapped models show `—`. Forks, missing records, and copied logs can distort the estimates. These totals do not predict subscription caps.
 
@@ -79,6 +82,10 @@ From the repository root, run
 go test ./...
 go vet ./...
 ```
+
+## Merge checks
+
+Pull requests into `main` require passing `test (ubuntu-latest)` and `test (windows-latest)`. The macOS job in Go checks is optional. A queued or running macOS job does not block a merge once the required checks and other branch rules are satisfied. [Go checks](.github/workflows/ci.yml) · [GitHub rules for main](https://github.com/austin-thompson/agentdash/rules?ref=refs%2Fheads%2Fmain)
 
 ## Development
 
