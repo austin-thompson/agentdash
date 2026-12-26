@@ -1,6 +1,6 @@
 # Connect your agents
 
-Both examples assume the host can find `agentdash` on PATH. Run `agentdash doctor` from the same environment. It reports file presence only. If needed, replace the executable in each command with its quoted absolute path. In JSON, use forward slashes for Windows paths and escape embedded double quotes.
+Both examples assume the host can find `agentdash` on PATH. Run `agentdash doctor` from the same environment. It reports file presence and whether `agy` is on PATH. If needed, replace the executable in each command with its quoted absolute path. In JSON, use forward slashes for Windows paths and escape embedded double quotes.
 
 1. Merge the top-level `agentdash` entry in [the Antigravity example](../examples/agy/hooks.json) into `~/.gemini/config/hooks.json`. The [native hook format](https://antigravity.google/docs/hooks/) groups commands by name. PreInvocation is model activity and can occur multiple times in a turn.
 2. Merge the event arrays under `hooks` in [the Codex example](../examples/codex/hooks.json) into `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`). Keep your existing handlers. Restart Codex and review the commands with `/hooks`. See [Codex hooks](https://developers.openai.com/codex/hooks/).
