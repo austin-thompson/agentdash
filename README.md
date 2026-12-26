@@ -88,6 +88,8 @@ go vet ./...
 
 Run `go mod tidy` when changing dependencies and review the module file diff. Keep fixtures synthetic. The meter source interface also accommodates future snapshot files or network polling. Claude Code, OpenRouter, local runtimes and gateways are future possibilities. No additional provider credentials are used today.
 
+See the [roadmap](ROADMAP.md) for active scope and planned milestones.
+
 ## License
 
 Licensed under the [MIT License](LICENSE).
