@@ -50,21 +50,20 @@ func Normalize(data []byte, agent, event, node string) (schema.Event, error) {
 	}
 	switch e.Event {
 	case "PreToolUse", "PostToolUse":
-		switch strings.ToLower(e.Tool) {
-		case "bash", "shell", "exec_command", "shell_command", "run_command":
-			e.Detail = "Shell command"
-		case "edit", "write", "apply_patch", "write_file", "edit_file", "multiedit":
-			e.Detail = "Edit"
-		default:
-			e.Detail = e.Tool
-		}
+		e.Detail = toolDetail(e.Tool)
 		if event == "PostToolUse" {
 			e.Detail += " done"
 		}
 	case "PermissionRequest", "Notification":
 		e.Detail = "WAITING"
+		if label := toolShortLabel(e.Tool); label != "" {
+			e.Detail += " (" + label + ")"
+		}
 	case "Error":
 		e.Detail = "ERROR"
+		if label := toolShortLabel(e.Tool); label != "" {
+			e.Detail += " (" + label + ")"
+		}
 	case "UserPromptSubmit":
 		e.Detail = "Prompt submitted"
 	case "Stop":
@@ -73,6 +72,25 @@ func Normalize(data []byte, agent, event, node string) (schema.Event, error) {
 		e.Detail = e.Event
 	}
 	return e, nil
+}
+
+func toolDetail(tool string) string {
+	switch strings.ToLower(tool) {
+	case "bash", "shell", "exec_command", "shell_command", "run_command":
+		return "Shell command"
+	case "edit", "write", "apply_patch", "write_file", "edit_file", "multiedit":
+		return "Edit"
+	default:
+		return tool
+	}
+}
+
+func toolShortLabel(tool string) string {
+	label := toolDetail(tool)
+	if label == "Shell command" {
+		return "Shell"
+	}
+	return label
 }
 
 func Visible(e schema.Event) bool {

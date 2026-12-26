@@ -43,7 +43,7 @@ func tokenCount(value float64) string {
 }
 
 func quotaRow(label, fiveHour, weekly string) string {
-	return strings.TrimRight(fmt.Sprintf("%-14s %-12s %s", label, fiveHour, weekly), " ")
+	return strings.TrimRight(fmt.Sprintf("%-15s %-12s %s", label, fiveHour, weekly), " ")
 }
 
 func quotaDots(observed, now time.Time) string {
@@ -100,42 +100,59 @@ func quotaBarLine(r schema.Meter) (string, bool) {
 	return quotaRow("", bars["5h"], bars["weekly"]), true
 }
 
+func usageMeterLine(r schema.Meter, width int) (string, string) {
+	cost := ""
+	if usd, ok, partial := pricing.EstimateSummary(r.Usage); ok {
+		cost = pricing.FormatUSDPartial(usd, partial)
+	}
+	cache := ""
+	if pct, ok := pricing.CachePercent(r.Usage); ok && width >= 46 {
+		cache = fmt.Sprintf(" (%d%% cached)", pct)
+	}
+	switch r.Status {
+	case "missing":
+		return r.Label + "  no local logs", "dim"
+	case "loading":
+		return r.Label + "  loading…", "dim"
+	case "error":
+		return r.Label + "  incomplete data", "ERROR"
+	case "stale":
+		tok := "~" + tokenCount(r.Windows[0].Value)
+		if cost != "" {
+			return fmt.Sprintf("%-11s  %-8s %s (cached)", r.Label, tok, cost), "dim"
+		}
+		return fmt.Sprintf("%-11s  %s (cached)", r.Label, tok), "dim"
+	default:
+		tok := "~" + tokenCount(r.Windows[0].Value)
+		if cost != "" {
+			return fmt.Sprintf("%-11s  %-8s %s%s", r.Label, tok, cost, cache), "dim"
+		}
+		return fmt.Sprintf("%-11s  %s%s", r.Label, tok, cache), "dim"
+	}
+}
+
+func meterDisplayLabel(r schema.Meter, now time.Time) string {
+	label := r.Label
+	if r.Source != "" {
+		label = "  " + label
+	}
+	if dots := quotaDots(r.Observed, now); dots != "" {
+		label += " " + dots
+	}
+	return label
+}
+
 func meterLine(r schema.Meter, now time.Time) (string, string) {
 	if r.Usage != nil {
-		cost := ""
-		if usd, ok := pricing.EstimateSummary(r.Usage); ok {
-			cost = pricing.FormatUSD(usd)
-		}
-		switch r.Status {
-		case "missing":
-			return r.Label + "  no local logs", "dim"
-		case "loading":
-			return r.Label + "  loading…", "dim"
-		case "error":
-			return r.Label + "  incomplete data", "ERROR"
-		case "stale":
-			tok := "~" + tokenCount(r.Windows[0].Value)
-			if cost != "" {
-				return fmt.Sprintf("%-11s  %-8s %s (cached)", r.Label, tok, cost), "dim"
-			}
-			return fmt.Sprintf("%-11s  %s (cached)", r.Label, tok), "dim"
-		default:
-			tok := "~" + tokenCount(r.Windows[0].Value)
-			if cost != "" {
-				return fmt.Sprintf("%-11s  %-8s %s", r.Label, tok, cost), "dim"
-			}
-			return fmt.Sprintf("%-11s  %s", r.Label, tok), "dim"
-		}
+		return usageMeterLine(r, 0)
 	}
 	dots := quotaDots(r.Observed, now)
-	if dots != "" {
-		r.Label += " " + dots
-	}
+	label := meterDisplayLabel(r, now)
 	if r.Status == "missing" {
-		return r.Label + "   no snapshot", "dim"
+		return quotaRow(label, "no snapshot", ""), "dim"
 	}
 	if r.Status == "error" && len(r.Windows) == 0 {
-		return r.Label + "   incomplete data", "ERROR"
+		return quotaRow(label, "incomplete data", ""), "ERROR"
 	}
 	cells := map[string]string{"5h": "—", "weekly": "—"}
 	tone := r.Status
@@ -155,15 +172,16 @@ func meterLine(r schema.Meter, now time.Time) (string, string) {
 	if r.Status == "error" {
 		tone = "ERROR"
 	}
-	return quotaRow(r.Label, cells["5h"], cells["weekly"]), tone
+	return quotaRow(label, cells["5h"], cells["weekly"]), tone
 }
 func (m *Model) render(plain bool) string {
 	var lines []string
 	var usage []schema.Meter
 	var codexModels map[string]schema.SessionModel
+	sessionTokens := map[string]map[string]schema.TokenCounts{}
 	var hasQuotaRows bool
 	var showQuotaKey bool
-	footer := "q quit  u usage  v all  b bell  d ack  r"
+	hoverFooter := ""
 	add := func(tone, s string) {
 		s = ansi.Truncate(hooks.Safe(s), max(1, m.width), "…")
 		if !plain {
@@ -191,7 +209,7 @@ func (m *Model) render(plain bool) string {
 	addSection := func(title string) {
 		add("head", title)
 		if showRules {
-			add("dim", strings.Repeat("─", min(max(1, m.width), 40)))
+			add("dim", strings.Repeat("─", min(max(1, m.width), 64)))
 		}
 	}
 	if plain {
@@ -206,6 +224,8 @@ func (m *Model) render(plain bool) string {
 		addSection("QUOTA · remaining / reset")
 		add("head", quotaRow("", "5h", "Weekly"))
 	}
+	lastSource := ""
+	footerLines := mainFooter(m.width, m.height, "")
 	for _, s := range m.sources {
 		if s.usageOnly && len(s.rows) == 0 {
 			status := "loading"
@@ -224,6 +244,9 @@ func (m *Model) render(plain bool) string {
 				if r.Usage.Agent == "codex" {
 					codexModels = r.Usage.Sessions
 				}
+				if r.Usage.Agent != "" && len(r.Usage.SessionTokens) > 0 {
+					sessionTokens[r.Usage.Agent] = r.Usage.SessionTokens
+				}
 				usageRow := r
 				if s.failed {
 					usageRow.Status = "stale"
@@ -234,21 +257,22 @@ func (m *Model) render(plain bool) string {
 			if detailView {
 				continue
 			}
+			if r.Source != "" && r.Source != lastSource {
+				add("dim", r.Source)
+				lastSource = r.Source
+			}
 			line, tone := meterLine(r, m.now)
 			if s.failed {
 				tone = "dim"
 			}
 			y := len(lines)
-			visible := plain || y < m.height-1
+			visible := plain || y < m.height-len(footerLines)
 			hasQuotaRows = hasQuotaRows || visible
 			dots := quotaDots(r.Observed, m.now)
 			showQuotaKey = showQuotaKey || (visible && dots != "")
-			labelWidth := ansi.StringWidth(hooks.Safe(r.Label))
-			if dots != "" {
-				labelWidth += 1 + ansi.StringWidth(dots)
-			}
+			labelWidth := ansi.StringWidth(hooks.Safe(meterDisplayLabel(r, m.now)))
 			if !plain && visible && m.hovering && m.pointer.Y == y && m.pointer.X >= 0 && m.pointer.X < min(labelWidth, m.width) {
-				footer = quotaLastSeen(r.Observed, m.now)
+				hoverFooter = quotaLastSeen(r.Observed, m.now)
 			}
 			add(tone, line)
 			if bar, ok := quotaBarLine(r); ok {
@@ -256,8 +280,9 @@ func (m *Model) render(plain bool) string {
 			}
 		}
 	}
+	footer := mainFooter(m.width, m.height, hoverFooter)
 	// Keep the sections below quota in place when readings cross a freshness tier.
-	if (plain && showQuotaKey) || (!plain && hasQuotaRows && len(lines)+5 <= m.height) {
+	if (plain && showQuotaKey) || (!plain && hasQuotaRows && len(lines)+len(footer)+4 <= m.height) {
 		key := ""
 		if showQuotaKey {
 			key = "Last seen  • 10m+  •• 1h+  ••• 6h+"
@@ -265,24 +290,25 @@ func (m *Model) render(plain bool) string {
 		add("dim", key)
 	}
 	if detailView {
+		uFooter := usageFooter(m.width)
 		addSection("TOKENS BY MODEL (5h)")
 		details := usageLines(usage, m.width)
-		available := max(0, m.height-len(lines)-1)
+		available := max(0, m.height-len(lines)-len(uFooter))
 		m.usageScroll = min(m.usageScroll, max(0, len(details)-available))
 		for _, line := range details[m.usageScroll:min(len(details), m.usageScroll+available)] {
 			add(line.tone, line.text)
 		}
-		return finishPane(lines, m.height, m.width, "q quit  u sessions  ↑↓ scroll  r refresh")
+		return finishPane(lines, m.height, m.width, uFooter)
 	}
 	// Keep a session and activity row visible on short panes. The usage view
 	// remains available when the summary does not fit.
-	if plain || m.height >= len(lines)+len(usage)+6 {
-		if plain || m.height >= len(lines)+len(usage)+10 {
+	if plain || m.height >= len(lines)+len(usage)+len(footer)+5 {
+		if plain || m.height >= len(lines)+len(usage)+len(footer)+9 {
 			add("", "")
 		}
 		addSection("LOCAL TOKENS (5h)")
 		for _, r := range usage {
-			line, tone := meterLine(r, m.now)
+			line, tone := usageMeterLine(r, m.width)
 			add(tone, line)
 		}
 	}
@@ -293,7 +319,10 @@ func (m *Model) render(plain bool) string {
 	sessionRows := max(1, len(states))
 	models := make([]string, len(states))
 	for i, s := range states {
-		detail := sessionModelLabel(s.Model, codexModels[string(s.Last.Session)], s.Last.Agent)
+		detail := sessionDetailLabel(
+			sessionModelLabel(s.Model, codexModels[string(s.Last.Session)], s.Last.Agent),
+			sessionTokens[s.Last.Agent][string(s.Last.Session)],
+		)
 		models[i] = detail
 		if detail != "" {
 			sessionRows++
@@ -303,7 +332,7 @@ func (m *Model) render(plain bool) string {
 		sessionRows++
 	}
 	// Leave space for both section headers, one activity row, and the footer.
-	spaced := m.height >= len(lines)+sessionRows+6
+	spaced := m.height >= len(lines)+sessionRows+len(footer)+5
 	if spaced {
 		add("", "")
 	}
@@ -318,11 +347,11 @@ func (m *Model) render(plain bool) string {
 			add("dim", "No events since launch")
 		}
 	}
-	room := max(1, (m.height-len(lines)-3)/2)
+	room := max(1, (m.height-len(lines)-len(footer)-2)/2)
 	if spaced {
 		room = len(states)
 	}
-	showModelRows := spaced || len(lines)+sessionRows+3 <= m.height
+	showModelRows := spaced || len(lines)+sessionRows+len(footer)+2 <= m.height
 	if showModelRows {
 		room = len(states)
 	}
@@ -367,27 +396,126 @@ func (m *Model) render(plain bool) string {
 		add("", "")
 	}
 	addSection("ACTIVITY" + mode)
-	for i := len(m.feed) - 1; i >= 0 && len(lines) < m.height-1; i-- {
-		e := m.feed[i]
-		if !m.verbose && !hooks.Visible(e) {
-			continue
+	entries := visibleActivity(m.feed, m.verbose)
+	if len(entries) > 0 && len(lines)+len(footer)+2 <= m.height {
+		add("dim", "TIME      AGENT  EVENT")
+	}
+	for _, entry := range entries {
+		if len(lines) >= m.height-len(footer) {
+			break
 		}
-		tone := e.Detail
-		if e.Event == "Stop" && m.now.Sub(e.TS) < 5*time.Second {
-			tone = "DONE"
+		e := entry.event
+		detail := e.Detail
+		if entry.count > 1 {
+			detail = fmt.Sprintf("%s ×%d", detail, entry.count)
 		}
-		add(tone, e.TS.Local().Format("15:04:05")+"  "+agentColumn(e.Agent, 5)+"  "+e.Detail)
+		if e.CWD != "" && m.width >= 48 {
+			detail = e.CWD + " · " + detail
+		}
+		add(activityTone(e, m.now), e.TS.Local().Format("15:04:05")+"  "+agentColumn(e.Agent, 5)+"  "+detail)
 	}
 	return finishPane(lines, m.height, m.width, footer)
 }
 
-func finishPane(lines []string, height, width int, footer string) string {
-	lines = lines[:min(len(lines), max(0, height-1))]
-	for len(lines) < height-1 {
+type activityEntry struct {
+	event schema.Event
+	count int
+}
+
+func visibleActivity(feed []schema.Event, verbose bool) []activityEntry {
+	var out []activityEntry
+	for i := len(feed) - 1; i >= 0; i-- {
+		e := feed[i]
+		if !verbose && !hooks.Visible(e) {
+			continue
+		}
+		if n := len(out); n > 0 {
+			prev := out[n-1].event
+			if prev.Agent == e.Agent && prev.CWD == e.CWD && prev.Event == e.Event && prev.Detail == e.Detail {
+				out[n-1].count++
+				continue
+			}
+		}
+		out = append(out, activityEntry{event: e, count: 1})
+	}
+	return out
+}
+
+func activityTone(e schema.Event, now time.Time) string {
+	switch e.Event {
+	case "Error":
+		return "ERROR"
+	case "PermissionRequest", "Notification":
+		return "WAITING"
+	case "Stop":
+		if now.Sub(e.TS) < 5*time.Second {
+			return "DONE"
+		}
+	}
+	return e.Detail
+}
+
+func sessionDetailLabel(model string, tokens schema.TokenCounts) string {
+	tok := ""
+	if tokens.Total > 0 {
+		tok = "(~" + tokenCount(float64(tokens.Total)) + ")"
+	}
+	if model != "" && tok != "" {
+		return model + "  " + tok
+	}
+	if model != "" {
+		return model
+	}
+	return tok
+}
+
+func mainFooter(width, height int, hover string) []string {
+	twoLine := width < 49 && height >= 4
+	if hover != "" {
+		if twoLine {
+			return []string{"", hover}
+		}
+		return []string{hover}
+	}
+	if width >= 59 {
+		return []string{"(q) quit  (u) usage  (v) all  (b) bell  (d) ack  (r) refresh"}
+	}
+	if width >= 49 {
+		return []string{"(q)quit (u)usage (v)all (b)bell (d)ack (r)refresh"}
+	}
+	if twoLine {
+		return []string{
+			"(q) quit  (u) usage  (v) all",
+			"(b) bell  (d) ack  (r) refresh",
+		}
+	}
+	return []string{"(q)quit (u)usage (v)all (b)bell (d)ack (r)refresh"}
+}
+
+func usageFooter(width int) []string {
+	if width >= 48 {
+		return []string{"(q) quit  (u) sessions  (↑↓) scroll  (r) refresh"}
+	}
+	return []string{"(q)quit (u)sessions (↑↓)scroll (r)refresh"}
+}
+
+func finishPane(lines []string, height, width int, footer []string) string {
+	if height <= 0 {
+		return ""
+	}
+	if len(footer) > height {
+		footer = footer[:height]
+	}
+	bodyHeight := max(0, height-len(footer))
+	lines = lines[:min(len(lines), bodyHeight)]
+	for len(lines) < bodyHeight {
 		lines = append(lines, "")
 	}
-	footer = lipgloss.NewStyle().Faint(true).Render(ansi.Truncate(footer, max(1, width), "…"))
-	return strings.Join(append(lines, footer), "\n")
+	style := lipgloss.NewStyle().Faint(true)
+	for _, f := range footer {
+		lines = append(lines, style.Render(ansi.Truncate(f, max(1, width), "…")))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func sessionModelLabel(hookModel string, details schema.SessionModel, agent string) string {
@@ -437,8 +565,8 @@ func usageLines(meters []schema.Meter, width int) []styledLine {
 		}
 		if len(r.Windows) > 0 {
 			costStr := "—"
-			if usd, ok := pricing.EstimateSummary(r.Usage); ok {
-				costStr = pricing.FormatUSD(usd)
+			if usd, ok, partial := pricing.EstimateSummary(r.Usage); ok {
+				costStr = pricing.FormatUSDPartial(usd, partial)
 			}
 			right := fmt.Sprintf("%7s  %7s", "~"+tokenCount(r.Windows[0].Value), costStr)
 			lines = append(lines, styledLine{"head", alignedRow(provider, right, width)})
@@ -479,7 +607,11 @@ func usageLines(meters []schema.Meter, width int) []styledLine {
 			}
 			var extra []string
 			if count.Cached != 0 {
-				extra = append(extra, "cached "+tokenCount(float64(count.Cached)))
+				cachedStr := "cached " + tokenCount(float64(count.Cached))
+				if pct, ok := pricing.CachePercentCounts(count.Input, count.Cached); ok {
+					cachedStr += fmt.Sprintf(" (%d%%)", pct)
+				}
+				extra = append(extra, cachedStr)
 			}
 			if count.Reasoning != 0 {
 				extra = append(extra, "reasoning "+tokenCount(float64(count.Reasoning)))

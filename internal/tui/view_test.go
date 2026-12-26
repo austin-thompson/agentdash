@@ -57,8 +57,14 @@ func TestPaneLayout(t *testing.T) {
 	for _, height := range []int{1, 8, 24} {
 		m.height = height
 		lines := strings.Split(ansi.Strip(m.render(false)), "\n")
-		if len(lines) != height || !strings.HasPrefix(lines[len(lines)-1], "q quit") {
-			t.Fatalf("height %d: footer missing from last row: %q", height, lines)
+		if len(lines) != height {
+			t.Fatalf("height %d: got %d lines: %q", height, len(lines), lines)
+		}
+		if height == 1 && !strings.HasPrefix(lines[0], "(q)quit") {
+			t.Fatalf("height 1: footer missing: %q", lines)
+		}
+		if height >= 4 && (!strings.HasPrefix(lines[len(lines)-2], "(q) quit") || !strings.Contains(lines[len(lines)-1], "(r) refresh")) {
+			t.Fatalf("height %d: 2-line narrow footer missing: %q", height, lines)
 		}
 		out := strings.Join(lines, "\n")
 		if height == 8 && strings.Contains(out, "\n\n") {
@@ -67,9 +73,15 @@ func TestPaneLayout(t *testing.T) {
 		if height == 24 && (!strings.Contains(out, "\n\nSESSIONS (2)") || !strings.Contains(out, "\n\nACTIVITY")) {
 			t.Fatalf("tall pane is missing separators: %q", out)
 		}
-		if height == 24 && (!strings.Contains(out, "agy    Turn complete") || !strings.Contains(out, "codex  Turn complete")) {
-			t.Fatalf("activity descriptions are misaligned: %q", out)
+		if height == 24 && (!strings.Contains(out, "TIME      AGENT  EVENT") || !strings.Contains(out, "agy    Turn complete") || !strings.Contains(out, "codex  Turn complete")) {
+			t.Fatalf("activity header or descriptions are misaligned: %q", out)
 		}
+	}
+	m.width = 70
+	m.height = 24
+	wideLines := strings.Split(ansi.Strip(m.render(false)), "\n")
+	if wideLines[len(wideLines)-1] != "(q) quit  (u) usage  (v) all  (b) bell  (d) ack  (r) refresh" {
+		t.Fatalf("wide footer = %q", wideLines[len(wideLines)-1])
 	}
 }
 
@@ -95,17 +107,18 @@ func TestUsageAndSessionModels(t *testing.T) {
 		Label: "Codex tokens (5h)", Windows: []schema.Window{{Value: 100}},
 		Usage: &schema.UsageSummary{
 			Agent: "codex", Models: map[string]schema.TokenCounts{"test-model": {Total: 100, Input: 60, Output: 40, Reasoning: 10}},
-			Sessions: map[string]schema.SessionModel{"codex-test": {Model: "test-model", Effort: "high"}},
+			Sessions:      map[string]schema.SessionModel{"codex-test": {Model: "test-model", Effort: "high"}},
+			SessionTokens: map[string]schema.TokenCounts{"codex-test": {Total: 100}},
 		},
 	}}
 	out := ansi.Strip(m.render(false))
-	if !strings.Contains(out, "gemini-test · medium") || !strings.Contains(out, "test-model · high") {
+	if !strings.Contains(out, "gemini-test · medium") || !strings.Contains(out, "test-model · high  (~100)") {
 		t.Fatal(out)
 	}
 	m.showUsage = true
 	m.height = 8
 	out = ansi.Strip(m.render(false))
-	for _, want := range []string{"TOKENS BY MODEL (5h)", "CODEX", "test-model", "~100", "in 60 · out 40", "reasoning 10", "u sessions"} {
+	for _, want := range []string{"TOKENS BY MODEL (5h)", "CODEX", "test-model", "~100", "in 60 · out 40", "reasoning 10", "(u)sessions"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in %q", want, out)
 		}
@@ -132,11 +145,11 @@ func TestQuotaAndTokenSections(t *testing.T) {
 		}}
 	}
 	out := m.render(true)
-	want := "AGENTDASH\nQUOTA · remaining / reset\n               5h           Weekly\n" +
-		"Gemini         98% / 4h31m  80% / 6d00h\n" +
-		"               ██████████   ████████░░\n" +
-		"Codex          77% / —      —\n" +
-		"               ████████░░\n\n" +
+	want := "AGENTDASH\nQUOTA · remaining / reset\n                5h           Weekly\n" +
+		"Gemini          98% / 4h31m  80% / 6d00h\n" +
+		"                ██████████   ████████░░\n" +
+		"Codex           77% / —      —\n" +
+		"                ████████░░\n\n" +
 		"LOCAL TOKENS (5h)\nCodex        ~1.2M\nAntigravity  ~1.2M"
 	if out != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
@@ -186,7 +199,7 @@ func TestQuotaHover(t *testing.T) {
 	m.sources[1].rows = []schema.Meter{{Label: "Codex", Status: "missing"}}
 	render := func() []string { return strings.Split(ansi.Strip(m.render(false)), "\n") }
 	rest := render()
-	if rest[5] != "Claude/GPT ••  80% / —      —" || rest[7] != "Gemini         98% / —      —" ||
+	if rest[5] != "Claude/GPT ••   80% / —      —" || rest[7] != "Gemini          98% / —      —" ||
 		rest[10] != "Last seen  • 10m+  •• 1h+  ••• 6h+" {
 		t.Fatalf("misaligned quota rows or missing key: %q", rest)
 	}
@@ -202,7 +215,7 @@ func TestQuotaHover(t *testing.T) {
 		m.Update(tc.mouse)
 		m.now = now
 		got := render()
-		if strings.Join(got[:m.height-1], "\n") != strings.Join(rest[:m.height-1], "\n") || got[m.height-1] != tc.want {
+		if strings.Join(got[:m.height-2], "\n") != strings.Join(rest[:m.height-2], "\n") || got[m.height-1] != tc.want {
 			t.Fatalf("hover at %v: %q", tc.mouse, got)
 		}
 	}
@@ -224,9 +237,10 @@ func TestDemoQuota(t *testing.T) {
 		t.Fatalf("demo started background reads: %v", err)
 	}
 	out, ok := m.Once()
-	if !ok || !strings.Contains(out, "Gemini • ") || !strings.Contains(out, "Claude/GPT •• ") ||
-		!strings.Contains(out, "Codex ••• ") || !strings.Contains(out, "Last seen") {
-		t.Fatalf("demo did not show all freshness tiers:\n%s", out)
+	if !ok || !strings.Contains(out, "Google (Antigravity)") || !strings.Contains(out, "OpenAI (Codex)") ||
+		!strings.Contains(out, "  Gemini • ") || !strings.Contains(out, "  Claude/GPT •• ") ||
+		!strings.Contains(out, "  Codex ••• ") || !strings.Contains(out, "Last seen") {
+		t.Fatalf("demo did not show grouped sources and all freshness tiers:\n%s", out)
 	}
 	_, cmd := m.Update(tea.KeyPressMsg(tea.Key{Code: 'r'}))
 	out, ok = m.Once()
@@ -237,7 +251,7 @@ func TestDemoQuota(t *testing.T) {
 
 func TestCostEstimatesInViews(t *testing.T) {
 	m := New("", "", false, false)
-	m.width = 44
+	m.width = 60
 	m.sources[1].rows = []schema.Meter{{
 		Label: "Codex", Windows: []schema.Window{{Value: 25_069_100}},
 		Usage: &schema.UsageSummary{
@@ -248,13 +262,29 @@ func TestCostEstimatesInViews(t *testing.T) {
 		},
 	}}
 	out := m.render(true)
-	if !strings.Contains(out, "Codex        ~25.1M   ~$4.15") {
-		t.Fatalf("missing provider cost estimate:\n%s", out)
+	if !strings.Contains(out, "Codex        ~25.1M   ~$4.15 (99% cached)") {
+		t.Fatalf("missing provider cost estimate and cache pct:\n%s", out)
 	}
 	m.showUsage = true
 	m.height = 10
 	out = ansi.Strip(m.render(false))
-	if !strings.Contains(out, "CODEX") || !strings.Contains(out, "gpt-6.3-astra") || !strings.Contains(out, "~25.1M   ~$4.15") {
+	if !strings.Contains(out, "CODEX") || !strings.Contains(out, "gpt-6.3-astra") || !strings.Contains(out, "~25.1M   ~$4.15") || !strings.Contains(out, "cached 24.7M (99%)") {
 		t.Fatalf("missing model cost estimate:\n%s", out)
+	}
+}
+
+func TestActivityDedupAndCWD(t *testing.T) {
+	m := New("", "", false, false)
+	m.width = 60
+	m.height = 24
+	t1 := m.now.Add(-2 * time.Second)
+	t2 := m.now.Add(-time.Second)
+	m.feed = []schema.Event{
+		{Agent: "agy", CWD: "agentdash", TS: t1, Event: "PreToolUse", Detail: "Shell command"},
+		{Agent: "agy", CWD: "agentdash", TS: t2, Event: "PreToolUse", Detail: "Shell command"},
+	}
+	out := ansi.Strip(m.render(false))
+	if !strings.Contains(out, "TIME      AGENT  EVENT") || !strings.Contains(out, "agentdash · Shell command ×2") {
+		t.Fatalf("expected collapsed activity with CWD:\n%s", out)
 	}
 }

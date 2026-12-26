@@ -26,7 +26,11 @@ type agyUsageFile struct {
 func (a *AgyUsage) Poll(ctx context.Context) ([]schema.Meter, error) {
 	now := time.Now()
 	cut := now.Add(-5 * time.Hour)
-	summary := &schema.UsageSummary{Agent: "agy", Models: map[string]schema.TokenCounts{}}
+	summary := &schema.UsageSummary{
+		Agent:         "agy",
+		Models:        map[string]schema.TokenCounts{},
+		SessionTokens: map[string]schema.TokenCounts{},
+	}
 	dirs, err := os.ReadDir(a.Dir)
 	if errors.Is(err, os.ErrNotExist) {
 		meter := usageMeter("Antigravity", now, summary)
@@ -67,6 +71,7 @@ func (a *AgyUsage) Poll(ctx context.Context) ([]schema.Meter, error) {
 		for _, p := range file.points {
 			if !p.at.Before(cut) {
 				summary.Models[p.model] = summary.Models[p.model].Add(p.tokens)
+				summary.SessionTokens[dir.Name()] = summary.SessionTokens[dir.Name()].Add(p.tokens)
 			}
 		}
 	}

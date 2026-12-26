@@ -14,12 +14,13 @@ func NewDemo() *Model {
 
 func (m *Model) setDemoQuota() {
 	readings := []struct {
-		label string
-		age   time.Duration
+		source string
+		label  string
+		age    time.Duration
 	}{
-		{"Gemini", 15 * time.Minute},
-		{"Claude/GPT", 90 * time.Minute},
-		{"Codex", 7 * time.Hour},
+		{"Google (Antigravity)", "Gemini", 15 * time.Minute},
+		{"Google (Antigravity)", "Claude/GPT", 90 * time.Minute},
+		{"OpenAI (Codex)", "Codex", 7 * time.Hour},
 	}
 	rows := make([]schema.Meter, 0, len(readings)+1)
 	for _, reading := range readings {
@@ -28,7 +29,7 @@ func (m *Model) setDemoQuota() {
 			age = 5 * time.Second
 		}
 		rows = append(rows, schema.Meter{
-			Label: reading.label, Status: "ok", Observed: m.now.Add(-age),
+			Source: reading.source, Label: reading.label, Status: "ok", Observed: m.now.Add(-age),
 			Windows: []schema.Window{
 				{Name: "5h", Value: 72, Reset: m.now.Add(4 * time.Hour)},
 				{Name: "weekly", Value: 63, Reset: m.now.Add(3 * 24 * time.Hour)},

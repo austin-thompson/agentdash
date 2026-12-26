@@ -20,6 +20,12 @@ func TestNormalize(t *testing.T) {
 	if _, err := Normalize([]byte("{}"), "agy", "Stop", ""); err == nil {
 		t.Fatal("accepted missing session")
 	}
+	if e, err := Normalize([]byte(`{"session_id":"s1","tool_name":"Bash"}`), "codex", "PermissionRequest", ""); err != nil || e.Detail != "WAITING (Shell)" {
+		t.Fatalf("permission detail = %q, err = %v", e.Detail, err)
+	}
+	if e, err := Normalize([]byte(`{"session_id":"s1","tool_name":"edit_file","error":"boom"}`), "codex", "PostToolUse", ""); err != nil || e.Event != "Error" || e.Detail != "ERROR (Edit)" {
+		t.Fatalf("error detail = %q, event = %q, err = %v", e.Detail, e.Event, err)
+	}
 	if Safe("\x1b[31m\a\n") != "[31m" {
 		t.Fatal("unsafe controls")
 	}

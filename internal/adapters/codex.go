@@ -89,7 +89,7 @@ func (f *fileState) ingest(line []byte, cut time.Time) {
 		return
 	}
 	if l := p.Limits; l != nil && (l.ID == "" || l.ID == "codex") && r.Timestamp.After(f.latest.Observed) {
-		m := schema.Meter{Label: "Codex", Observed: r.Timestamp, Status: "ok", Mode: "snapshot"}
+		m := schema.Meter{Source: "OpenAI (Codex)", Label: "Codex", Observed: r.Timestamp, Status: "ok", Mode: "snapshot"}
 		for _, w := range []window{l.Primary, l.Secondary} {
 			name := map[int]string{300: "5h", 10080: "weekly"}[w.Minutes]
 			if name == "" || w.Used == nil || *w.Used < 0 || *w.Used > 100 {
@@ -163,8 +163,13 @@ func (c *Codex) Poll(ctx context.Context) ([]schema.Meter, error) {
 	}
 	now := time.Now()
 	cut := now.Add(-5 * time.Hour)
-	latest := schema.Meter{Label: "Codex", Status: "missing"}
-	summary := &schema.UsageSummary{Agent: "codex", Models: map[string]schema.TokenCounts{}, Sessions: map[string]schema.SessionModel{}}
+	latest := schema.Meter{Source: "OpenAI (Codex)", Label: "Codex", Status: "missing"}
+	summary := &schema.UsageSummary{
+		Agent:         "codex",
+		Models:        map[string]schema.TokenCounts{},
+		Sessions:      map[string]schema.SessionModel{},
+		SessionTokens: map[string]schema.TokenCounts{},
+	}
 	modelTimes := map[string]time.Time{}
 	seen := map[string]bool{}
 	partial := false
@@ -213,6 +218,9 @@ func (c *Codex) Poll(ctx context.Context) ([]schema.Meter, error) {
 		for _, p := range f.points {
 			if !p.at.Before(cut) {
 				summary.Models[p.model] = summary.Models[p.model].Add(p.tokens)
+				if f.id != "" {
+					summary.SessionTokens[f.id] = summary.SessionTokens[f.id].Add(p.tokens)
+				}
 				kept = append(kept, p)
 			}
 		}

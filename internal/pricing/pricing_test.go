@@ -25,8 +25,11 @@ func TestLookupAndEstimate(t *testing.T) {
 		t.Fatalf("got %q, want ~$4.15", got)
 	}
 
-	// Effort suffix stripping
-	for _, model := range []string{"gemini-helium-medium", "gemini-4-neon-low", "codex-auto-review"} {
+	// Effort suffix stripping and newer model prefixes
+	for _, model := range []string{
+		"gemini-helium-medium", "gemini-4-neon-low", "codex-auto-review",
+		"gemini-3.1-pro-high", "gpt-5.4", "claude-opus-4-6",
+	} {
 		if _, ok := Lookup(model); !ok {
 			t.Errorf("expected %q to match pricing table", model)
 		}
@@ -39,21 +42,29 @@ func TestLookupAndEstimate(t *testing.T) {
 }
 
 func TestEstimateSummary(t *testing.T) {
-	if _, ok := EstimateSummary(nil); ok {
+	if _, ok, _ := EstimateSummary(nil); ok {
 		t.Fatal("nil summary should not match")
 	}
-	if _, ok := EstimateSummary(&schema.UsageSummary{}); ok {
+	if _, ok, _ := EstimateSummary(&schema.UsageSummary{}); ok {
 		t.Fatal("empty summary should not match")
 	}
 	s := &schema.UsageSummary{
 		Agent: "agy",
 		Models: map[string]schema.TokenCounts{
-			"gemini-helium-medium": {Total: 1_000_000, Input: 1_000_000, Cached: 0, Output: 0},
+			"gemini-helium-medium": {Total: 1_000_000, Input: 1_000_000, Cached: 900_000, Output: 0},
 			"unknown-model":        {Total: 500_000, Input: 500_000},
 		},
 	}
-	usd, ok := EstimateSummary(s)
-	if !ok || math.Abs(usd-0.30) > 1e-6 {
-		t.Fatalf("got (%f, %v), want (0.30, true)", usd, ok)
+	// uncached 0.1M * 0.30 = 0.03; cached 0.9M * 0.03 = 0.027; total = 0.057
+	usd, ok, partial := EstimateSummary(s)
+	if !ok || !partial || math.Abs(usd-0.057) > 1e-6 {
+		t.Fatalf("got (%f, %v, %v), want (0.057, true, true)", usd, ok, partial)
+	}
+	if got := FormatUSDPartial(usd, partial); got != "~$0.06+" {
+		t.Fatalf("got %q, want ~$0.06+", got)
+	}
+	pct, ok := CachePercent(s)
+	if !ok || pct != 60 {
+		t.Fatalf("CachePercent = (%d, %v), want (60, true)", pct, ok)
 	}
 }

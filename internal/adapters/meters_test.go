@@ -12,7 +12,7 @@ func TestPools(t *testing.T) {
 	rows, err := ParseAgy([]byte(`{"command":{"data":{"groups":[
  {"buckets":[{"id":"gemini-weekly","remaining_fraction":0.4},{"id":"gemini-5h","remaining_fraction":0.1,"reset_time":"2027-01-01T00:00:00Z"}]},
  {"buckets":[{"id":"3p-5h","remaining_fraction":1},{"id":"3p-weekly","remaining_fraction":1}]}]}}}`), time.Now())
-	if err != nil || len(rows) != 2 || rows[0].Windows[0].Value != 10 || !rows[1].Windows[1].Reset.IsZero() {
+	if err != nil || len(rows) != 2 || rows[0].Source != "Google (Antigravity)" || rows[0].Windows[0].Value != 10 || !rows[1].Windows[1].Reset.IsZero() {
 		t.Fatal(rows, err)
 	}
 }
@@ -27,11 +27,11 @@ func TestRollout(t *testing.T) {
 	}
 	for range 2 {
 		rows, err := c.Poll(context.Background())
-		if err != nil || rows[0].Windows[0].Value != 79 || rows[1].Windows[0].Value != 12 {
+		if err != nil || rows[0].Source != "OpenAI (Codex)" || rows[0].Windows[0].Value != 79 || rows[1].Windows[0].Value != 12 {
 			t.Fatal(rows, err)
 		}
 		usage := rows[1].Usage
-		if usage.Sessions["codex-session"].Effort != "high" || usage.Models["test-model"].Cached != 3 || usage.Models["test-model"].Reasoning != 2 {
+		if usage.Sessions["codex-session"].Effort != "high" || usage.Models["test-model"].Cached != 3 || usage.Models["test-model"].Reasoning != 2 || usage.SessionTokens["codex-session"].Total != 12 {
 			t.Fatal(usage)
 		}
 	}
@@ -54,7 +54,7 @@ func TestAgyUsage(t *testing.T) {
 			t.Fatal(err)
 		}
 		usage := rows[0].Usage.Models["gemini-test-medium"]
-		if usage.Total != 20 || usage.Input != 17 || usage.Output != 3 || usage.Cached != 12 {
+		if usage.Total != 20 || usage.Input != 17 || usage.Output != 3 || usage.Cached != 12 || rows[0].Usage.SessionTokens["session"].Total != 20 {
 			t.Fatal(usage)
 		}
 	}
