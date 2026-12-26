@@ -8,8 +8,8 @@ Stabilize daily terminal visibility across Codex and Antigravity: quota bars, fr
 
 ## Next
 
-- Surface workspace task blockers and affected project status read-only (aligned with workspace Phase 9.6) without writing task state.
-- Hand off interactive decisions to Switchboard while keeping standalone operation independent.
+- Surface workspace task blockers and affected project status read-only from an optional workspace CLI without writing task state.
+- Hand off interactive decisions to a companion session switcher (such as Switchboard) while keeping standalone operation independent.
 
 ## Later
 
@@ -18,4 +18,4 @@ Stabilize daily terminal visibility across Codex and Antigravity: quota bars, fr
 
 ## Considerations
 
-Keep AgentDash primarily read-only with no hosted service, no stored OAuth credentials and no coupling to Switchboard execution.
+Keep AgentDash primarily read-only with no hosted service, no stored OAuth credentials and no coupling to external session-execution tools.

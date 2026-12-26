@@ -65,7 +65,7 @@ Local token estimates cover the last five hours. Codex uses token events under `
 
 Unanswered tools become quiet after five minutes of silence and disappear after fifteen. Other sessions idle after 90 seconds and expire after ten minutes. Stop briefly highlights completion. Alerts stay until acknowledged or superseded. A silent session may still be working.
 
-Session rows show a local conversation title when available, shortened to fit the pane. Codex titles come from its session name index. Antigravity CLI titles come from its local conversation summaries database and require Python 3 on PATH. When a title is unavailable, the row shows the workspace and the last six characters of the session ID. Titles are displayed in the viewer and stay out of the event spool.
+Session rows show a local conversation title when available, shortened to fit the pane. Codex titles come from its session name index. Antigravity CLI titles come from its local conversation summaries database and require Python 3 on PATH (`python` on Windows, `python3` on macOS and Linux). When a title is unavailable, the row shows the workspace and the last six characters of the session ID. Titles are displayed in the viewer and stay out of the event spool.
 
 Session rows also show the last observed model and reasoning effort when available. Codex uses turn metadata. Antigravity uses the model reported by hooks and recognizes effort suffixes such as `-medium`.
 
@@ -86,7 +86,7 @@ go vet ./...
 
 ## Development
 
-Run `go mod tidy` when changing dependencies and review the module file diff. Keep fixtures synthetic. The meter source interface also accommodates future snapshot files or network polling. Claude Code, OpenRouter, local runtimes and gateways are future possibilities. No additional provider credentials are used today.
+Run `go mod tidy` when changing dependencies and review the module file diff. Dependency boundary exceptions live in `debt.json` and are checked by `internal/schema/dependencies_test.go`. Keep fixtures synthetic. The meter source interface also accommodates future snapshot files or network polling. Claude Code, OpenRouter, local runtimes and gateways are future possibilities. No additional provider credentials are used today.
 
 See the [roadmap](ROADMAP.md) for active scope and planned milestones.
 
