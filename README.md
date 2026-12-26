@@ -5,27 +5,32 @@ A terminal dashboard for keeping an eye on AI agents in a 40–50 column split. 
 ```text
 AGENTDASH
 QUOTA · remaining / reset
-               5h             Weekly
-Gemini         41% / 3h56m  84% / 6d16h
-               ████░░░░░░   ████████░░
-Claude/GPT     100% / —      100% / —
-               ██████████   ██████████
-Codex •        72% / 1h42m  63% / 3d08h
-               ███████░░░   ██████░░░░
+                5h           Weekly
+Google (Antigravity)
+  Gemini        41% / 3h56m  84% / 6d16h
+                ████░░░░░░   ████████░░
+  Claude/GPT    100% / —     100% / —
+                ██████████   ██████████
+OpenAI (Codex)
+  Codex •       72% / 1h42m  63% / 3d08h
+                ███████░░░   ██████░░░░
 Last seen  • 10m+  •• 1h+  ••• 6h+
 
 LOCAL TOKENS (5h)
-Codex        ~1.2M  ~$0.42
-Antigravity  ~840.0k  ~$0.18
+Codex        ~1.2M    ~$0.42 (89% cached)
+Antigravity  ~840.0k  ~$0.18 (91% cached)
 
 SESSIONS (2)
 WAITING    6s  codex  api  8c233e
+                      gpt-5.4 · high  (~420.0k)
 RUNNING   12s  agy    web  c620db
+                      gemini-4-neon · medium  (~210.0k)
 
 ACTIVITY
-19:04:12  codex  WAITING
-19:04:06  agy    Shell command
-q quit  u usage  v all  b bell  d ack  r
+TIME      AGENT  EVENT
+19:04:12  codex  api · WAITING (Shell)
+19:04:06  agy    web · Shell command ×2
+(q) quit  (u) usage  (v) all  (b) bell  (d) ack  (r) refresh
 ```
 
 Illustrative output. Early development. No hosted service or dashboard account required.
@@ -45,29 +50,30 @@ To install on your Go binary path, run `CGO_ENABLED=0 go install ./cmd/agentdash
 
 ## Use
 
-Meters work independently of hooks. [Connect the activity feed](docs/hooks.md) to see events. Each viewer starts at the current end of the spool. Start the dashboard before generating activity.
+Meters work independently of hooks. [Connect the activity feed](docs/hooks.md) to see events. On launch, the viewer backfills the last 15 minutes from the tail of the event spool (without ringing the bell) so in-flight sessions and recent activity appear immediately.
 
 - `agentdash --verbose` includes reads, model invocations and tool completions. Toggle with **v**. All events update session state.
 - `agentdash --bell` rings on entry to waiting or error. Toggle with **b** and acknowledge the newest alert with **d**.
 - **r** requests a refresh. **q** exits. Polls run independently about every 50 seconds with a 20-second timeout.
-- **u** switches between sessions and five-hour token usage by model. Use **↑** and **↓** to scroll usage.
+- **u** switches between sessions and five-hour token usage by model.
+- Use mouse wheel or **↑**/**↓** (**k**/**j**) to scroll `ACTIVITY` (or `SESSIONS` when overflowed—press **Tab** or hover over `SESSIONS` to target it) while `QUOTA`, `LOCAL TOKENS (5h)`, and the footer stay pinned. Press **Esc** to jump back to the live top. Mouse wheel and **↑**/**↓** also scroll the usage view.
 - `agentdash --once` prints plain meters and returns nonzero on incomplete polls. `agentdash doctor` shows local paths. Redact these before sharing.
 - `agentdash --demo` shows synthetic quota readings with all three freshness tiers. Press **r** to toggle between fresh and stale readings and hover over a provider to inspect its age. Use `--demo --once` for a plain-text preview. Demo mode does not poll providers or read the event spool.
 - `agentdash --clear` truncates the shared local spool for all viewers and exits. Open viewers keep their in-memory state.
 
 ## Reading the display
 
-Antigravity uses the signed-in `agy usage --json` command. Percentages indicate remaining quota. Reset times are countdowns. A dash means unavailable. Low headroom (20% or less) is highlighted.
+Antigravity uses the signed-in `agy usage --json` command. Quota rows are grouped under their source (`Google (Antigravity)`, `OpenAI (Codex)`). Percentages indicate remaining quota. Reset times are countdowns. A dash means unavailable. Low headroom (20% or less) is highlighted.
 
 Quota freshness uses **Last seen** across providers. The dots mark readings at least 10 minutes (•), 1 hour (••), or 6 hours (•••) old. The key appears when a dot is visible. Hover over a provider name or its dots in a terminal with mouse tracking to see the exact age or `Last seen unavailable` in the footer. Move away or press **Esc** to dismiss it. Gemini and Claude/GPT use the poll observation time. Codex uses the newest recognized local rate-limit snapshot across sessions. Remote activity may be missing.
 
-Local token estimates cover the last five hours. Codex uses token events under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) and attributes them to the observed turn model. Repeated cumulative counts within a file are skipped. Antigravity CLI uses completed model steps in local conversation transcripts and counts cache reads as part of input. The usage view shows input, output, cached input, and reasoning output where the records provide them. Recognized models also display rough API-equivalent USD estimates (`~$X.XX`) using built-in per-token rates that account for cached input; unmapped models show `—`. Forks, missing records, and copied logs can distort the estimates. These totals do not predict subscription caps.
+Local token estimates cover the last five hours. Codex uses token events under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) and attributes them to the observed turn model. Repeated cumulative counts within a file are skipped. Antigravity CLI uses completed model steps in local conversation transcripts and counts cache reads as part of input. The usage view shows input, output, cached input (with cache hit %), and reasoning output where the records provide them. Recognized models also display rough API-equivalent USD estimates (`~$X.XX`, or `~$X.XX+` when unmapped models are omitted) using built-in per-token rates that account for cached input, along with inline cache hit percentages on wider panes; unmapped models show `—`. Forks, missing records, and copied logs can distort the estimates. These totals do not predict subscription caps.
 
-Unanswered tools become quiet after five minutes of silence and disappear after fifteen. Other sessions idle after 90 seconds and expire after ten minutes. Stop briefly highlights completion. Alerts stay until acknowledged or superseded. A silent session may still be working.
+Unanswered tools become quiet after five minutes of silence and disappear after fifteen. Other sessions idle after 90 seconds and expire after ten minutes. Stop highlights completion as `DONE` for 30 seconds before transitioning to `IDLE`. Alerts stay until acknowledged or superseded. A silent session may still be working.
 
 Session rows show a local conversation title when available, shortened to fit the pane. Codex titles come from its session name index. Antigravity CLI titles come from its local conversation summaries database and require Python 3 on PATH (`python` on Windows, `python3` on macOS and Linux). When a title is unavailable, the row shows the workspace and the last six characters of the session ID. Titles are displayed in the viewer and stay out of the event spool.
 
-Session rows also show the last observed model and reasoning effort when available. Codex uses turn metadata. Antigravity uses the model reported by hooks and recognizes effort suffixes such as `-medium`.
+Session rows also show the last observed model, reasoning effort, and five-hour rolling token count `(~count)` when available. Codex uses turn metadata. Antigravity uses the model reported by hooks and recognizes effort suffixes such as `-medium`. The `ACTIVITY` feed prefixes events with the workspace folder on wider panes, qualifies `WAITING`/`ERROR` with the tool label when present, and collapses consecutive identical events (`×N`).
 
 ## Local data
 
@@ -83,6 +89,20 @@ From the repository root, run
 go test ./...
 go vet ./...
 ```
+
+### Local build refresh
+
+On a clean checkout at the reviewed revision, refresh both the local repo binary (inside ignored `bin/`) and the PATH-installed binary, then smoke-test offline:
+
+```bash
+CGO_ENABLED=0 go build -trimpath -o bin/agentdash.exe ./cmd/agentdash
+CGO_ENABLED=0 go install -trimpath ./cmd/agentdash
+go vet ./...
+go test ./...
+./bin/agentdash.exe --demo --once
+```
+
+On macOS and Linux, use `bin/agentdash` instead of `bin/agentdash.exe`. Remove obsolete `bin/` executables that no longer match a `cmd/` package only with explicit authorization.
 
 ## Development
 
