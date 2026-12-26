@@ -3,9 +3,12 @@ package tui
 import (
 	"agentdash/internal/adapters"
 	"agentdash/internal/schema"
+	"agentdash/internal/spool"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"fmt"
 	"github.com/charmbracelet/x/ansi"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -286,5 +289,74 @@ func TestActivityDedupAndCWD(t *testing.T) {
 	out := ansi.Strip(m.render(false))
 	if !strings.Contains(out, "TIME      AGENT  EVENT") || !strings.Contains(out, "agentdash · Shell command ×2") {
 		t.Fatalf("expected collapsed activity with CWD:\n%s", out)
+	}
+}
+
+func TestPinnedActivityScroll(t *testing.T) {
+	m := New("", "", false, false)
+	m.width = 60
+	m.height = 20
+	for i := range 8 {
+		m.feed = append(m.feed, schema.Event{
+			Agent: "agy", TS: m.now.Add(time.Duration(i) * time.Second),
+			Event: "Stop", Detail: fmt.Sprintf("Event-%d", i),
+		})
+	}
+	top := ansi.Strip(m.render(false))
+	if !strings.Contains(top, "Event-7") || strings.Contains(top, "ACTIVITY · ↑") {
+		t.Fatalf("expected newest event at top:\n%s", top)
+	}
+	m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyDown}))
+	scrolled := ansi.Strip(m.render(false))
+	if !strings.Contains(scrolled, "QUOTA · remaining / reset") || !strings.Contains(scrolled, "ACTIVITY · ↑1") || strings.Contains(scrolled, "Event-7") {
+		t.Fatalf("expected pinned quota and scrolled activity:\n%s", scrolled)
+	}
+	m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEscape}))
+	reset := ansi.Strip(m.render(false))
+	if !strings.Contains(reset, "Event-7") || strings.Contains(reset, "ACTIVITY · ↑") {
+		t.Fatalf("expected esc to reset scroll:\n%s", reset)
+	}
+}
+
+func TestSessionOverflowScroll(t *testing.T) {
+	m := New("", "", false, false)
+	m.width = 60
+	m.height = 18
+	for i := range 6 {
+		m.states.Apply(schema.Event{
+			Agent: "agy", Session: schema.SessionID(fmt.Sprintf("sess-%02d", i)),
+			TS: m.now.Add(time.Duration(i) * time.Second), Event: "PreToolUse", Tool: "run_command",
+		})
+	}
+	first := ansi.Strip(m.render(false))
+	if !m.sessionsOverflow || !strings.Contains(first, "SESSIONS (6) · 1–") {
+		t.Fatalf("expected sessions overflow header:\n%s", first)
+	}
+	m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyTab}))
+	m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyDown}))
+	next := ansi.Strip(m.render(false))
+	if !strings.Contains(next, "SESSIONS (6) · 2–") || !strings.Contains(next, "↑↓") {
+		t.Fatalf("expected scrolled sessions header:\n%s", next)
+	}
+	// Mouse wheel up over sessions restores top session
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp, Y: m.sessionsY[0]})
+	back := ansi.Strip(m.render(false))
+	if !strings.Contains(back, "SESSIONS (6) · 1–") {
+		t.Fatalf("expected mouse wheel up to scroll sessions back:\n%s", back)
+	}
+}
+
+func TestStartBackfillsRecentEvents(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	recent := schema.Event{TS: time.Now().UTC().Add(-time.Minute), Agent: "agy", Session: "s-recent", Event: "PreToolUse", Detail: "Shell command"}
+	if err := spool.Append(path, recent); err != nil {
+		t.Fatal(err)
+	}
+	m := New(path, "", false, false)
+	if err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if !m.seen || len(m.states) != 1 || len(m.feed) != 1 {
+		t.Fatalf("expected recent event backfilled: seen=%v states=%d feed=%d", m.seen, len(m.states), len(m.feed))
 	}
 }

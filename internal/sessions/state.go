@@ -95,7 +95,7 @@ func (s *State) Status(now time.Time) string {
 		return "IDLE"
 	}
 	if s.Last.Event == "Stop" {
-		if age < 5*time.Second {
+		if age < 30*time.Second {
 			return "DONE"
 		}
 		return "IDLE"
