@@ -34,6 +34,10 @@ type Model struct {
 	nextTitles                      time.Time
 	showUsage                       bool
 	usageScroll                     int
+	sessionScroll, activityScroll   int
+	focusSessions                   bool
+	sessionsY                       [2]int
+	sessionsOverflow                bool
 	pointer                         tea.Mouse
 	hovering                        bool
 	demo, demoFresh                 bool
@@ -132,11 +136,41 @@ func (m *Model) pollTitles() tea.Cmd {
 		return adapters.SessionTitles(ctx, m.codexHome, m.userHome, ids)
 	}
 }
+func (m *Model) ingest(events []schema.Event) bool {
+	ring := false
+	for _, e := range events {
+		m.seen = true
+		if m.states.Apply(e) {
+			ring = true
+		}
+		m.feed = append(m.feed, e)
+	}
+	if len(m.feed) > 300 {
+		m.feed = append([]schema.Event(nil), m.feed[len(m.feed)-300:]...)
+	}
+	return ring
+}
+
+func (m *Model) scrollBy(delta int, sessionsTarget bool) {
+	if m.showUsage {
+		m.usageScroll = max(0, m.usageScroll+delta)
+	} else if sessionsTarget && m.sessionsOverflow {
+		m.sessionScroll = max(0, m.sessionScroll+delta)
+	} else {
+		m.activityScroll = max(0, m.activityScroll+delta)
+	}
+}
+
 func (m *Model) Start() error {
 	if m.demo {
 		return nil
 	}
-	return m.reader.Start()
+	events, err := m.reader.StartRecent(15*time.Minute, m.now)
+	if err != nil {
+		return err
+	}
+	m.ingest(events)
+	return nil
 }
 func (m *Model) Init() tea.Cmd {
 	if m.demo {
@@ -159,6 +193,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMotionMsg:
 		m.pointer = tea.Mouse(v)
 		m.hovering = true
+	case tea.MouseWheelMsg:
+		m.pointer = tea.Mouse(v)
+		switch v.Button {
+		case tea.MouseWheelUp:
+			m.scrollBy(-1, v.Y >= m.sessionsY[0] && v.Y < m.sessionsY[1])
+		case tea.MouseWheelDown:
+			m.scrollBy(1, v.Y >= m.sessionsY[0] && v.Y < m.sessionsY[1])
+		}
 	case tea.BlurMsg:
 		m.hovering = false
 	case tea.KeyPressMsg:
@@ -167,20 +209,23 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "v":
 			m.verbose = !m.verbose
+			m.activityScroll = 0
 		case "u":
 			m.showUsage = !m.showUsage
 			m.usageScroll = 0
 			m.hovering = false
 		case "esc":
 			m.hovering = false
-		case "up":
-			if m.showUsage {
-				m.usageScroll = max(0, m.usageScroll-1)
+			m.sessionScroll = 0
+			m.activityScroll = 0
+		case "tab":
+			if !m.showUsage && m.sessionsOverflow {
+				m.focusSessions = !m.focusSessions
 			}
-		case "down":
-			if m.showUsage {
-				m.usageScroll++
-			}
+		case "up", "k":
+			m.scrollBy(-1, m.focusSessions)
+		case "down", "j":
+			m.scrollBy(1, m.focusSessions)
 		case "b":
 			m.bell = !m.bell
 		case "r":
@@ -209,18 +254,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.nextTitles = m.now.Add(10 * time.Second)
 	case batch:
 		m.readFailed = v.err != nil
-		ring := false
-		for _, e := range v.events {
-			m.seen = true
-			if m.states.Apply(e) {
-				ring = true
-			}
-			m.feed = append(m.feed, e)
-		}
-		if len(m.feed) > 300 {
-			m.feed = append([]schema.Event(nil), m.feed[len(m.feed)-300:]...)
-		}
-		if ring && m.bell {
+		if m.ingest(v.events) && m.bell {
 			cmds = append(cmds, tea.Raw("\a"))
 		}
 		cmds = append(cmds, m.tick())
@@ -242,8 +276,6 @@ func (m *Model) View() tea.View {
 	v := tea.NewView(m.render(false))
 	v.AltScreen = true
 	v.ReportFocus = true
-	if !m.showUsage {
-		v.MouseMode = tea.MouseModeAllMotion
-	}
+	v.MouseMode = tea.MouseModeAllMotion
 	return v
 }

@@ -106,6 +106,36 @@ func (r *Reader) Start() error {
 		return r.mark(f, n)
 	})
 }
+
+// StartRecent positions the reader at EOF and returns events from the tail of the
+// spool whose timestamps fall within window of now.
+func (r *Reader) StartRecent(window time.Duration, now time.Time) (events []schema.Event, err error) {
+	const tailLimit = 256 << 10
+	cut := now.Add(-window)
+	err = access(r.Path, func(f *os.File) error {
+		n, err := f.Seek(0, io.SeekEnd)
+		if err != nil {
+			return err
+		}
+		start := max(int64(0), n-tailLimit)
+		b, err := io.ReadAll(io.NewSectionReader(f, start, n-start))
+		if err != nil {
+			return err
+		}
+		if start > 0 {
+			if idx := bytes.IndexByte(b, '\n'); idx >= 0 {
+				b = b[idx+1:]
+			} else {
+				b = nil
+			}
+		}
+		if end := bytes.LastIndexByte(b, '\n') + 1; end > 0 {
+			events = decodeLines(b[:end], cut)
+		}
+		return r.mark(f, n)
+	})
+	return
+}
 func (r *Reader) mark(f *os.File, n int64) error {
 	r.offset = n
 	r.marker = make([]byte, min(n, 128))
@@ -130,6 +160,19 @@ func decode(line []byte) (schema.Event, error) {
 	return e, nil
 }
 
+func decodeLines(b []byte, since time.Time) []schema.Event {
+	var events []schema.Event
+	for _, line := range bytes.Split(b, []byte{'\n'}) {
+		if len(line) == 0 || len(line) > 16384 {
+			continue
+		}
+		if e, err := decode(line); err == nil && (since.IsZero() || !e.TS.Before(since)) {
+			events = append(events, e)
+		}
+	}
+	return events
+}
+
 func (r *Reader) Read() (events []schema.Event, err error) {
 	err = access(r.Path, func(f *os.File) error {
 		check := make([]byte, len(r.marker))
@@ -141,14 +184,7 @@ func (r *Reader) Read() (events []schema.Event, err error) {
 			return err
 		}
 		end := bytes.LastIndexByte(b, '\n') + 1
-		for _, line := range bytes.Split(b[:end], []byte{'\n'}) {
-			if len(line) == 0 || len(line) > 16384 {
-				continue
-			}
-			if e, err := decode(line); err == nil {
-				events = append(events, e)
-			}
-		}
+		events = decodeLines(b[:end], time.Time{})
 		return r.mark(f, r.offset+int64(end))
 	})
 	return

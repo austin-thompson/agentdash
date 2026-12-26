@@ -13,7 +13,7 @@ func TestTimeouts(t *testing.T) {
 		secs  int
 		want  string
 	}{
-		{"Stop", 1, "DONE"}, {"Stop", 90, "IDLE"}, {"Stop", 600, ""},
+		{"Stop", 1, "DONE"}, {"Stop", 29, "DONE"}, {"Stop", 30, "IDLE"}, {"Stop", 90, "IDLE"}, {"Stop", 600, ""},
 		{"UserPromptSubmit", 89, "ACTIVE"}, {"UserPromptSubmit", 90, "IDLE"},
 		{"PreToolUse", 299, "RUNNING"}, {"PreToolUse", 300, "QUIET"}, {"PreToolUse", 900, ""},
 		{"PermissionRequest", 3600, "WAITING"},

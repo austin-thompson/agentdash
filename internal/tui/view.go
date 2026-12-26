@@ -197,6 +197,8 @@ func (m *Model) render(plain bool) string {
 				style = style.Bold(true).Foreground(lipgloss.Color("214"))
 			case "dim", "IDLE", "QUIET":
 				style = style.Faint(true)
+			case "ACTIVE":
+				style = style.Foreground(lipgloss.Color("6"))
 			case "DONE", "RUNNING":
 				style = style.Bold(true).Foreground(lipgloss.Color("10"))
 			}
@@ -336,7 +338,30 @@ func (m *Model) render(plain bool) string {
 	if spaced {
 		add("", "")
 	}
-	addSection(fmt.Sprintf("SESSIONS (%d)", len(states)))
+	sessionsStart := len(lines)
+	room := max(1, (m.height-len(lines)-len(footer)-4)/2)
+	if spaced {
+		room = len(states)
+	}
+	showModelRows := spaced || len(lines)+sessionRows+len(footer)+2 <= m.height
+	if showModelRows {
+		room = len(states)
+	}
+	m.sessionsOverflow = len(states) > room
+	if !m.sessionsOverflow {
+		m.sessionScroll = 0
+		m.focusSessions = false
+	} else {
+		m.sessionScroll = min(m.sessionScroll, max(0, len(states)-room))
+	}
+	sessionHead := fmt.Sprintf("SESSIONS (%d)", len(states))
+	if m.sessionsOverflow {
+		sessionHead += fmt.Sprintf(" · %d–%d/%d", m.sessionScroll+1, min(len(states), m.sessionScroll+room), len(states))
+		if m.focusSessions {
+			sessionHead += " · ↑↓"
+		}
+	}
+	addSection(sessionHead)
 	if m.readFailed {
 		add("ERROR", "Cannot read event spool")
 	}
@@ -347,26 +372,17 @@ func (m *Model) render(plain bool) string {
 			add("dim", "No events since launch")
 		}
 	}
-	room := max(1, (m.height-len(lines)-len(footer)-2)/2)
-	if spaced {
-		room = len(states)
-	}
-	showModelRows := spaced || len(lines)+sessionRows+len(footer)+2 <= m.height
-	if showModelRows {
-		room = len(states)
+	visibleStates := states
+	if len(states) > 0 {
+		end := min(len(states), m.sessionScroll+room)
+		visibleStates = states[m.sessionScroll:end]
 	}
 	agentWidth := 5
-	for _, s := range states[:min(room, len(states))] {
+	for _, s := range visibleStates {
 		agentWidth = max(agentWidth, min(ansi.StringWidth(sessionAgent(s.Last)), m.width/4))
 	}
-	for i, s := range states {
-		if i == room-1 && room > 1 && len(states) > room {
-			add("dim", fmt.Sprintf("+ %d more", len(states)-i))
-			break
-		}
-		if i >= room {
-			break
-		}
+	for offset, s := range visibleStates {
+		i := m.sessionScroll + offset
 		e := s.Last
 		status := s.Status(m.now)
 		prefix := fmt.Sprintf("%-7s %5s  %s  ", status, duration(m.now.Sub(e.TS)), agentColumn(sessionAgent(e), agentWidth))
@@ -385,6 +401,7 @@ func (m *Model) render(plain bool) string {
 			add(status, prefix+label)
 		}
 	}
+	m.sessionsY = [2]int{sessionsStart, len(lines)}
 	mode := ""
 	if m.verbose {
 		mode += " · verbose"
@@ -395,15 +412,25 @@ func (m *Model) render(plain bool) string {
 	if spaced {
 		add("", "")
 	}
-	addSection("ACTIVITY" + mode)
 	entries := visibleActivity(m.feed, m.verbose)
-	if len(entries) > 0 && len(lines)+len(footer)+2 <= m.height {
+	headerRows := 1
+	if showRules {
+		headerRows++
+	}
+	showActivityColHead := len(entries) > 0 && len(lines)+headerRows+1+len(footer) < m.height
+	if showActivityColHead {
+		headerRows++
+	}
+	activityAvail := max(0, m.height-len(lines)-headerRows-len(footer))
+	m.activityScroll = min(m.activityScroll, max(0, len(entries)-activityAvail))
+	if m.activityScroll > 0 {
+		mode += fmt.Sprintf(" · ↑%d", m.activityScroll)
+	}
+	addSection("ACTIVITY" + mode)
+	if showActivityColHead {
 		add("dim", "TIME      AGENT  EVENT")
 	}
-	for _, entry := range entries {
-		if len(lines) >= m.height-len(footer) {
-			break
-		}
+	for _, entry := range entries[m.activityScroll:min(len(entries), m.activityScroll+activityAvail)] {
 		e := entry.event
 		detail := e.Detail
 		if entry.count > 1 {
@@ -448,7 +475,7 @@ func activityTone(e schema.Event, now time.Time) string {
 	case "PermissionRequest", "Notification":
 		return "WAITING"
 	case "Stop":
-		if now.Sub(e.TS) < 5*time.Second {
+		if now.Sub(e.TS) < 30*time.Second {
 			return "DONE"
 		}
 	}

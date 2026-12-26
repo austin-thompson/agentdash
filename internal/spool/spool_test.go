@@ -89,3 +89,31 @@ func TestEveryPartialLine(t *testing.T) {
 		}
 	}
 }
+
+func TestStartRecent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "feed")
+	now := time.Now().UTC().Truncate(time.Second)
+	old := schema.Event{TS: now.Add(-20 * time.Minute), Session: "old", Event: "Stop"}
+	recent := schema.Event{TS: now.Add(-2 * time.Minute), Session: "recent", Event: "PreToolUse"}
+	if err := Append(path, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := Append(path, recent); err != nil {
+		t.Fatal(err)
+	}
+	r := Reader{Path: path}
+	got, err := r.StartRecent(15*time.Minute, now)
+	if err != nil || len(got) != 1 || got[0].Session != "recent" {
+		t.Fatalf("StartRecent = (%v, %v), want 1 recent event", got, err)
+	}
+	if next, err := r.Read(); err != nil || len(next) != 0 {
+		t.Fatalf("expected EOF after StartRecent, got (%v, %v)", next, err)
+	}
+	live := schema.Event{TS: now, Session: "live", Event: "Stop"}
+	if err := Append(path, live); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := r.Read(); err != nil || len(next) != 1 || next[0].Session != "live" {
+		t.Fatalf("live read after StartRecent = (%v, %v)", next, err)
+	}
+}
