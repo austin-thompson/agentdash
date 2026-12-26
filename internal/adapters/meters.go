@@ -48,7 +48,7 @@ func ParseAgy(b []byte, now time.Time) ([]schema.Meter, error) {
 	}
 	var rows []schema.Meter
 	for i, id := range []string{"gemini", "3p"} {
-		m := schema.Meter{Label: []string{"Gemini", "Claude/GPT"}[i], Observed: now, Status: "ok"}
+		m := schema.Meter{Source: "Google (Antigravity)", Label: []string{"Gemini", "Claude/GPT"}[i], Observed: now, Status: "ok"}
 		for _, name := range []string{"5h", "weekly"} {
 			w, ok := buckets[id+"-"+name]
 			if !ok {

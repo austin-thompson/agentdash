@@ -24,6 +24,7 @@ type Window struct {
 	Reset time.Time
 }
 type Meter struct {
+	Source   string
 	Label    string
 	Windows  []Window
 	Observed time.Time
@@ -49,7 +50,8 @@ func (c TokenCounts) Add(other TokenCounts) TokenCounts {
 }
 
 type UsageSummary struct {
-	Agent    string
-	Models   map[string]TokenCounts
-	Sessions map[string]SessionModel
+	Agent         string
+	Models        map[string]TokenCounts
+	Sessions      map[string]SessionModel
+	SessionTokens map[string]TokenCounts
 }
