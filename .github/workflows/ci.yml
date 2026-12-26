@@ -22,6 +22,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: go mod tidy
+      - run: git diff --exit-code -- go.mod go.sum
       - run: go vet ./...
       - run: go test ./...
       - run: go build -trimpath ./cmd/agentdash

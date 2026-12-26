@@ -73,7 +73,7 @@ Session rows also show the last observed model and reasoning effort when availab
 
 The viewer keeps 300 recent events in memory. The emitter writes a shared JSONL file under the OS user cache directory in `agentdash/events.jsonl`. It rolls over at approximately 5 MiB. Closing the viewer leaves the file in place. Hooks continue writing until removed.
 
-Events include timestamps, session and tool identifiers, folder basenames, optional node and model labels, and event summaries. Treat these as private. Prompt bodies, command arguments, tool results and raw errors are omitted. No OAuth credentials, cost estimates, database or cross-machine transport are needed.
+Events include timestamps, session and tool identifiers, folder basenames, optional node and model labels, and event summaries. Treat these as private. Prompt bodies, command arguments, tool results and raw errors are omitted. No OAuth credentials, billing APIs, database or cross-machine transport are needed.
 
 ## Verify
 
