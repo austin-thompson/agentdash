@@ -3,10 +3,11 @@
 A terminal dashboard for keeping an eye on AI agents in a 40–50 column split. See remaining quota, spot permission requests and follow local tool activity without leaving the terminal.
 
 ```text
-AGENTDASH  Overview  Activity  Usage   v0.5.0
-
+ Overview | Activity (2) | Usage        AGENTDASH v0.5.0
+────────────────────────────────────────────────────────
 QUOTA · remaining / reset
-                5h           Weekly
+Provider        5h           Weekly
+────────────────────────────────────────────────────────
 Google (Antigravity)
   Gemini        41% / 3h56m  84% / 6d16h
                 ████░░░░░░   ████████░░
@@ -18,20 +19,25 @@ OpenAI (Codex)
 Last seen  • 10m+  •• 1h+  ••• 6h+
 
 LOCAL TOKENS (5h)
+Provider     Tokens   Est.
+────────────────────────────────────────────────────────
 Codex        ~1.2M    ~$0.42 (89% cached)
 Antigravity  ~840.0k  ~$0.18 (91% cached)
 
 SESSIONS (2)
+Status    Age  Agent  Session
+────────────────────────────────────────────────────────
 WAITING    6s  codex  api  8c233e
                       gpt-5.4 · high  (~420.0k)
 RUNNING   12s  agy    web  c620db
                       gemini-4-neon · medium  (~210.0k)
 
 ACTIVITY
-TIME      AGENT  EVENT
+Time      Agent  Event
+────────────────────────────────────────────────────────
 19:04:12  codex  api · WAITING (Shell)
 19:04:06  agy    web · Shell command ×2
-WAITING · codex · api · Shell          ? help
+ WAITING  codex · api · Shell          d ack |  ? help
 ```
 
 Illustrative output. Early development. No hosted service or dashboard account required.
@@ -54,9 +60,10 @@ To install on your Go binary path, run `CGO_ENABLED=0 go install ./cmd/agentdash
 Meters work independently of hooks. [Connect the activity feed](docs/hooks.md) to see events. On launch, the viewer backfills the last 15 minutes from the tail of the event spool (without ringing the bell) so in-flight sessions and recent activity appear immediately.
 
 - `agentdash --verbose` includes reads, model invocations and tool completions. Toggle with **v**. All events update session state.
-- `agentdash --bell` rings on entry to waiting or error. Toggle with **b** and acknowledge the newest alert with **d**.
+- `agentdash --bell` rings on entry to waiting or error. Toggle with **b** and acknowledge the highest-priority displayed alert (`ERROR` before `WAITING`) with **d**.
+- **c** clears the in-memory activity feed (resetting `Activity (0)` and scroll) without modifying active sessions or the shared spool file.
 - **r** requests a refresh. **q** exits. Polls run independently about every 50 seconds with a 20-second timeout.
-- **h**/**l** (or **←**/**→**, **1**–**3**) switch between the **Overview**, **Activity**, and **Usage** tabs. **u** jumps directly between **Overview** and **Usage**. **?** toggles the full keybinding help drawer (`Esc` closes it). When an agent enters `WAITING` or `ERROR` while you are on another tab, `Overview•` highlights in the header.
+- **h**/**l** (or **←**/**→**, **1**–**3**) switch between the **Overview**, **Activity (N)**, and **Usage** tabs. **u** jumps directly between **Overview** and **Usage**. **?** toggles the full keybinding help drawer (`Esc` closes it). When an agent enters `WAITING` or `ERROR` while you are on another tab, `Overview•` highlights in the header and a colored status pill appears in the bottom status bar. When idle, the status bar shows session pulse, poll sync freshness, active modes, and scroll position (`Esc live`).
 - On wider panes (88+ columns), **Overview** automatically splits into a two-column layout (`QUOTA` and `LOCAL TOKENS` on the left, `SESSIONS` and `ACTIVITY` on the right). Narrower panes stack vertically.
 - Use mouse wheel or **↑**/**↓** (**k**/**j**) to scroll `ACTIVITY` (or `SESSIONS` when overflowed—press **Tab** or hover over `SESSIONS` to target it) while `QUOTA`, `LOCAL TOKENS (5h)`, and the footer stay pinned. Press **Esc** to jump back to the live top. Mouse wheel and **↑**/**↓** also scroll the **Activity** and **Usage** tabs.
 - `agentdash --once` prints plain meters and returns nonzero on incomplete polls. `agentdash --version` prints the build version. `agentdash doctor` shows local paths. Redact these before sharing.
