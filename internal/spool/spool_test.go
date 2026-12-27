@@ -16,7 +16,7 @@ func TestTail(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := Reader{Path: path}
-	if err := r.Start(); err != nil {
+	if _, err := r.StartRecent(0, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	write := func(s string) {
