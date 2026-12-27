@@ -97,18 +97,9 @@ type Reader struct {
 	marker []byte
 }
 
-func (r *Reader) Start() error {
-	return access(r.Path, func(f *os.File) error {
-		n, err := f.Seek(0, io.SeekEnd)
-		if err != nil {
-			return err
-		}
-		return r.mark(f, n)
-	})
-}
-
 // StartRecent positions the reader at EOF and returns events from the tail of the
-// spool whose timestamps fall within window of now.
+// spool whose timestamps fall within window of now. A non-positive window seeks
+// directly to EOF without reading historical events.
 func (r *Reader) StartRecent(window time.Duration, now time.Time) (events []schema.Event, err error) {
 	const tailLimit = 256 << 10
 	cut := now.Add(-window)
@@ -116,6 +107,9 @@ func (r *Reader) StartRecent(window time.Duration, now time.Time) (events []sche
 		n, err := f.Seek(0, io.SeekEnd)
 		if err != nil {
 			return err
+		}
+		if window <= 0 {
+			return r.mark(f, n)
 		}
 		start := max(int64(0), n-tailLimit)
 		b, err := io.ReadAll(io.NewSectionReader(f, start, n-start))
