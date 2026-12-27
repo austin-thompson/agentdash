@@ -8,7 +8,7 @@ A terminal dashboard for keeping an eye on AI agents in a 40–50 column split. 
 <summary>Plain-text preview (<code>--plain-icons</code>)</summary>
 
 ```text
- Overview | Activity (2) | Usage        AGENTDASH v0.6.0
+ Overview | Activity (2) | Usage        AGENTDASH v0.7.0
 ────────────────────────────────────────────────────────
 QUOTA · remaining / reset
 Provider        5h           Weekly
