@@ -43,15 +43,11 @@ func tokenCount(value float64) string {
 	}
 }
 
-func quotaRow(label, fiveHour, weekly string) string {
-	return strings.TrimRight(fmt.Sprintf("%-15s %-12s %s", label, fiveHour, weekly), " ")
-}
-
 func quotaRowWide(label, fiveHour, weekly string, wide bool) string {
-	if !wide {
-		return quotaRow(label, fiveHour, weekly)
+	if wide {
+		return strings.TrimRight(fmt.Sprintf("%-17s %-14s %s", label, fiveHour, weekly), " ")
 	}
-	return strings.TrimRight(fmt.Sprintf("%-17s %-14s %s", label, fiveHour, weekly), " ")
+	return strings.TrimRight(fmt.Sprintf("%-15s %-12s %s", label, fiveHour, weekly), " ")
 }
 
 func quotaDots(observed, now time.Time) string {
@@ -90,10 +86,6 @@ func quotaBar(pct float64, width int) string {
 	filled := int(math.Round(clamped / 100.0 * float64(width)))
 	filled = max(0, min(width, filled))
 	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
-}
-
-func quotaBarLine(r schema.Meter) (string, bool) {
-	return quotaBarLineWidth(r, false)
 }
 
 func quotaBarLineWidth(r schema.Meter, wide bool) (string, bool) {
@@ -202,8 +194,6 @@ func styleLine(tone, s string, width int, plain bool) string {
 	}
 	style := lipgloss.NewStyle()
 	switch tone {
-	case "title":
-		style = style.Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("14")).Padding(0, 1)
 	case "head":
 		style = style.Bold(true).Foreground(lipgloss.Color("14"))
 	case "ERROR":
@@ -275,9 +265,9 @@ func joinColumns(left, right []string, leftW, rightW, totalW int) []string {
 	return out
 }
 
-func (m *Model) alertTone() string {
+func alertTone(states []*sessions.State) string {
 	tone := ""
-	for _, s := range m.states.List(m.now) {
+	for _, s := range states {
 		switch s.Alert() {
 		case "ERROR":
 			return "ERROR"
@@ -289,6 +279,7 @@ func (m *Model) alertTone() string {
 }
 
 func (m *Model) render(plain bool) string {
+	states := m.states.List(m.now)
 	var usage []schema.Meter
 	var codexModels map[string]schema.SessionModel
 	sessionTokens := map[string]map[string]schema.TokenCounts{}
@@ -320,7 +311,7 @@ func (m *Model) render(plain bool) string {
 
 	showRules := !plain && m.height >= 12
 	var header []string
-	header = append(header, renderHeader(m.width, m.activeTab, m.alertTone(), m.version, plain))
+	header = append(header, renderHeader(m.width, m.activeTab, alertTone(states), m.version, plain))
 	if !plain && showRules {
 		header = append(header, "")
 	}
@@ -328,7 +319,7 @@ func (m *Model) render(plain bool) string {
 	if !plain && m.activeTab == tabUsage {
 		m.sessionsX, m.sessionsY = [2]int{}, [2]int{}
 		m.sessionsOverflow = false
-		uFooter := m.footerLines("")
+		uFooter := m.footerLines(states, "")
 		lines := append([]string(nil), header...)
 		lines = append(lines, styleLine("head", "TOKENS BY MODEL (5h)", m.width, false))
 		if showRules {
@@ -346,7 +337,7 @@ func (m *Model) render(plain bool) string {
 	if !plain && m.activeTab == tabActivity {
 		m.sessionsX, m.sessionsY = [2]int{}, [2]int{}
 		m.sessionsOverflow = false
-		aFooter := m.footerLines("")
+		aFooter := m.footerLines(states, "")
 		avail := max(0, m.height-len(header)-len(aFooter))
 		lines := append([]string(nil), header...)
 		lines = append(lines, m.renderActivitySection(m.width, avail, showRules, true)...)
@@ -357,30 +348,30 @@ func (m *Model) render(plain bool) string {
 	if twoCol {
 		leftW := min(max(42, m.width*44/100), 50)
 		rightW := m.width - leftW - 3
-		footerHint := m.footerLines("")
+		footerHint := m.footerLines(states, "")
 		bodyH := max(0, m.height-len(header)-len(footerHint))
 		leftLines, hoverFooter := m.renderQuotaColumn(leftW, bodyH, len(header), false, usage, showRules, 0)
-		footer := m.footerLines(hoverFooter)
-		rightLines := m.renderSessionsAndActivity(rightW, bodyH, leftW+3, len(header), showRules, codexModels, sessionTokens)
+		footer := m.footerLines(states, hoverFooter)
+		rightLines := m.renderSessionsAndActivity(rightW, bodyH, leftW+3, len(header), showRules, states, codexModels, sessionTokens)
 		lines := append([]string(nil), header...)
 		lines = append(lines, joinColumns(leftLines, rightLines, leftW, rightW, m.width)...)
 		return finishPane(lines, m.height, m.width, footer)
 	}
 
-	footerHint := m.footerLines("")
+	footerHint := m.footerLines(states, "")
 	availH := max(0, m.height-len(header)-len(footerHint))
 	quotaLines, hoverFooter := m.renderQuotaColumn(m.width, availH, len(header), plain, usage, showRules, 5)
 	if plain {
 		return strings.Join(append(header, quotaLines...), "\n")
 	}
-	footer := m.footerLines(hoverFooter)
+	footer := m.footerLines(states, hoverFooter)
 	lines := append(header, quotaLines...)
 	remH := max(0, m.height-len(lines)-len(footer))
 	if remH >= 8 {
 		lines = append(lines, "")
 		remH--
 	}
-	lines = append(lines, m.renderSessionsAndActivity(m.width, remH, 0, len(lines), showRules, codexModels, sessionTokens)...)
+	lines = append(lines, m.renderSessionsAndActivity(m.width, remH, 0, len(lines), showRules, states, codexModels, sessionTokens)...)
 	return finishPane(lines, m.height, m.width, footer)
 }
 
@@ -462,7 +453,7 @@ func (m *Model) renderQuotaColumn(colW, maxH, startY int, plain bool, usage []sc
 	return lines, hoverFooter
 }
 
-func (m *Model) renderSessionsAndActivity(colW, availH, startX, startY int, showRules bool, codexModels map[string]schema.SessionModel, sessionTokens map[string]map[string]schema.TokenCounts) []string {
+func (m *Model) renderSessionsAndActivity(colW, availH, startX, startY int, showRules bool, states []*sessions.State, codexModels map[string]schema.SessionModel, sessionTokens map[string]map[string]schema.TokenCounts) []string {
 	var lines []string
 	add := func(tone, s string) {
 		lines = append(lines, styleLine(tone, s, colW, false))
@@ -473,7 +464,6 @@ func (m *Model) renderSessionsAndActivity(colW, availH, startX, startY int, show
 			add("dim", strings.Repeat("─", max(1, colW)))
 		}
 	}
-	states := m.states.List(m.now)
 	sessionRows := max(1, len(states))
 	models := make([]string, len(states))
 	for i, s := range states {
@@ -697,11 +687,11 @@ func statusBar(width int, left, right string) string {
 	return left + strings.Repeat(" ", pad) + right
 }
 
-func (m *Model) statusAlert() (string, string) {
+func (m *Model) statusAlert(states []*sessions.State) (string, string, bool) {
 	var top *sessions.State
 	topTone := ""
 	count := 0
-	for _, s := range m.states.List(m.now) {
+	for _, s := range states {
 		alert := s.Alert()
 		if alert == "" {
 			continue
@@ -727,17 +717,17 @@ func (m *Model) statusAlert() (string, string) {
 		if count > 1 {
 			msg += fmt.Sprintf(" (+%d)", count-1)
 		}
-		return msg, topTone
+		return msg, topTone, true
 	}
 	for _, s := range m.sources {
 		if s.failed {
-			return s.name + " poll failed", "ERROR"
+			return s.name + " poll failed", "ERROR", false
 		}
 	}
-	return "", ""
+	return "", "", false
 }
 
-func (m *Model) footerLines(hover string) []styledLine {
+func (m *Model) footerLines(states []*sessions.State, hover string) []styledLine {
 	var out []styledLine
 	if m.showHelp && m.height >= 5 {
 		out = append(out, styledLine{"dim", strings.Repeat("─", max(1, m.width))})
@@ -759,10 +749,10 @@ func (m *Model) footerLines(hover string) []styledLine {
 		return append(out, styledLine{"dim", hover})
 	}
 	if !m.showHelp {
-		if alert, tone := m.statusAlert(); alert != "" {
+		if alert, tone, ackable := m.statusAlert(states); alert != "" {
 			right := "? help"
 			if m.width >= 48 {
-				if tone == "WAITING" || strings.HasPrefix(alert, "ERROR · ") {
+				if ackable {
 					right = "d ack  ? help"
 				} else {
 					right = "r retry  ? help"
@@ -832,12 +822,7 @@ type styledLine struct {
 }
 
 func alignedRow(left, right string, width int) string {
-	target := min(max(width, 1), 76)
-	rw := ansi.StringWidth(right)
-	avail := max(0, target-rw-2)
-	left = ansi.Truncate(hooks.Safe(left), avail, "…")
-	pad := max(2, target-ansi.StringWidth(left)-rw)
-	return left + strings.Repeat(" ", pad) + right
+	return statusBar(min(max(width, 1), 76), left, right)
 }
 
 func usageLines(meters []schema.Meter, width int) []styledLine {
