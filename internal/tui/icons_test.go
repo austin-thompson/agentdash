@@ -33,19 +33,19 @@ func TestNerdFontIconsAndStatusHover(t *testing.T) {
 	raw := m.render(false)
 	plain := ansi.Strip(raw)
 	for _, want := range []string{
-		nerdIcons.tabOverview + " Overview",
-		nerdIcons.tabActivity + " Activity",
-		nerdIcons.tabUsage + " Usage",
+		nerdIcons.tabOverview + "  Overview",
+		nerdIcons.tabActivity + "  Activity",
+		nerdIcons.tabUsage + "  Usage",
 		"Gemini " + nerdIcons.clock,
 		"Claude/GPT " + nerdIcons.clock,
 		"Codex " + nerdIcons.clock,
 		nerdIcons.barFullL,
 		nerdIcons.barEmptyR,
 		"St   Age  Agent  Session",
-		nerdIcons.terminal + " agentdash · Shell command",
-		nerdIcons.edit + " agentdash · Edit file",
-		nerdIcons.search + " agentdash · Search",
-		nerdIcons.file + " agentdash · Read file",
+		nerdIcons.terminal + "  agentdash · Shell command",
+		nerdIcons.edit + "  agentdash · Edit file",
+		nerdIcons.search + "  agentdash · Search",
+		nerdIcons.file + "  agentdash · Read file",
 		nerdIcons.verbose,
 		nerdIcons.bell,
 	} {
@@ -93,7 +93,7 @@ func TestNerdFontIconsAndStatusHover(t *testing.T) {
 	// Help drawer shows icon legend row.
 	m.showHelp = true
 	helpOut := ansi.Strip(m.render(false))
-	if !strings.Contains(helpOut, "Icons") || !strings.Contains(helpOut, nerdIcons.alert+" wait") {
+	if !strings.Contains(helpOut, "Icons") || !strings.Contains(helpOut, nerdIcons.alert+"  wait") {
 		t.Fatalf("expected icon legend in help drawer:\n%s", helpOut)
 	}
 	m.showHelp = false
@@ -173,7 +173,7 @@ func TestNerdFontEdgeCases(t *testing.T) {
 	// Single-column St hover + Nerd Font alert pills (ERROR & WAITING) + hover precedence.
 	m.states.Apply(schema.Event{Agent: "agy", Session: "s-wait", CWD: "agentdash", Tool: "Shell", TS: now, Event: "PermissionRequest"})
 	lines := strings.Split(ansi.Strip(m.render(false)), "\n")
-	if !strings.Contains(lines[m.height-1], nerdIcons.alert+" WAITING") {
+	if !strings.Contains(lines[m.height-1], nerdIcons.alert+"  WAITING") {
 		t.Fatalf("expected nerd alert pill in footer, got %q", lines[m.height-1])
 	}
 	stY := m.sessionsY[0] + 3
@@ -187,7 +187,7 @@ func TestNerdFontEdgeCases(t *testing.T) {
 	m.hovering = false
 	m.states.Apply(schema.Event{Agent: "codex", Session: "s-err", CWD: "agentdash", TS: now, Event: "Error", Detail: "boom"})
 	lines = strings.Split(ansi.Strip(m.render(false)), "\n")
-	if !strings.Contains(lines[m.height-1], nerdIcons.errIcon+" ERROR") {
+	if !strings.Contains(lines[m.height-1], nerdIcons.errIcon+"  ERROR") {
 		t.Fatalf("expected nerd error pill in footer, got %q", lines[m.height-1])
 	}
 
@@ -205,11 +205,11 @@ func TestNerdFontEdgeCases(t *testing.T) {
 	m.hovering = false
 	m.showHelp = true
 	m.height = 5
-	if m.footerHeight() != 5 || strings.Contains(ansi.Strip(m.render(false)), nerdIcons.alert+" wait") {
+	if m.footerHeight() != 5 || strings.Contains(ansi.Strip(m.render(false)), nerdIcons.alert+"  wait") {
 		t.Fatalf("height 5 should use 5-line help without icon legend")
 	}
 	m.height = 6
-	if m.footerHeight() != 6 || !strings.Contains(ansi.Strip(m.render(false)), nerdIcons.alert+" wait") {
+	if m.footerHeight() != 6 || !strings.Contains(ansi.Strip(m.render(false)), nerdIcons.alert+"  wait") {
 		t.Fatalf("height 6 should use 6-line help with icon legend")
 	}
 }

@@ -301,9 +301,13 @@ func renderHeader(width int, active tab, activityCount int, alertTone, version s
 		"Usage",
 	}
 	if ic.nerd {
-		names[tabOverview] = ic.tabOverview + " " + names[tabOverview]
-		names[tabActivity] = ic.tabActivity + " " + names[tabActivity]
-		names[tabUsage] = ic.tabUsage + " " + names[tabUsage]
+		gap := "  "
+		if width < 44 {
+			gap = " "
+		}
+		names[tabOverview] = ic.tabOverview + gap + names[tabOverview]
+		names[tabActivity] = ic.tabActivity + gap + names[tabActivity]
+		names[tabUsage] = ic.tabUsage + gap + names[tabUsage]
 	}
 	parts := make([]string, 0, tabCount)
 	for i, name := range names {
@@ -740,7 +744,7 @@ func (m *Model) renderActivitySection(colW, availH int, showRules, showEmpty boo
 			detail = e.CWD + " · " + detail
 		}
 		if actIcon := ic.activityIcon(e); actIcon != "" {
-			detail = actIcon + " " + detail
+			detail = actIcon + "  " + detail
 		}
 		add(activityTone(e, m.now), e.TS.Local().Format("15:04:05")+"  "+agentColumn(e.Agent, 5)+"  "+detail)
 	}
@@ -946,20 +950,20 @@ func (m *Model) sessionPulse(states []*sessions.State, ic iconSet) string {
 	if running > 0 {
 		s := fmt.Sprintf("%d running", running)
 		if ic.nerd {
-			return ic.statusGlyph("RUNNING") + " " + s
+			return ic.statusGlyph("RUNNING") + "  " + s
 		}
 		return s
 	}
 	if done > 0 {
 		s := fmt.Sprintf("%d done", done)
 		if ic.nerd {
-			return ic.done + " " + s
+			return ic.done + "  " + s
 		}
 		return s
 	}
 	s := fmt.Sprintf("%d idle", len(states))
 	if ic.nerd {
-		return ic.clock + " " + s
+		return ic.clock + "  " + s
 	}
 	return s
 }
@@ -971,7 +975,7 @@ func (m *Model) syncStatus(ic iconSet) string {
 	for _, s := range m.sources {
 		if s.busy {
 			if ic.nerd {
-				return ic.sync + " refreshing…"
+				return ic.sync + "  refreshing…"
 			}
 			return "refreshing…"
 		}
@@ -979,7 +983,7 @@ func (m *Model) syncStatus(ic iconSet) string {
 	if !m.lastSync.IsZero() {
 		d := duration(max(0, m.now.Sub(m.lastSync)))
 		if ic.nerd {
-			return ic.sync + " " + d
+			return ic.sync + "  " + d
 		}
 		return "synced " + d + " ago"
 	}
@@ -1014,7 +1018,7 @@ func (m *Model) footerLines(states []*sessions.State, hover string, ic iconSet) 
 				styledLine{tone: "dim", text: "Action  v verbose · b bell · c clear · d ack · r refresh · q quit"},
 			)
 			if ic.nerd && m.height >= 6 {
-				out = append(out, styledLine{tone: "dim", text: fmt.Sprintf("Icons   %s wait · %s run · %s err · %s done · %s idle/age", ic.alert, ic.statusGlyph("RUNNING"), ic.errIcon, ic.done, ic.clock)})
+				out = append(out, styledLine{tone: "dim", text: fmt.Sprintf("Icons   %s  wait · %s  run · %s  err · %s  done · %s  idle/age", ic.alert, ic.statusGlyph("RUNNING"), ic.errIcon, ic.done, ic.clock)})
 			}
 		} else {
 			out = append(out,
@@ -1023,7 +1027,7 @@ func (m *Model) footerLines(states []*sessions.State, hover string, ic iconSet) 
 				styledLine{tone: "dim", text: "v all · b bell · c clear · d ack · r refresh · q quit"},
 			)
 			if ic.nerd && m.height >= 6 {
-				out = append(out, styledLine{tone: "dim", text: fmt.Sprintf("%s wait · %s run · %s err · %s done · %s idle/age", ic.alert, ic.statusGlyph("RUNNING"), ic.errIcon, ic.done, ic.clock)})
+				out = append(out, styledLine{tone: "dim", text: fmt.Sprintf("%s  wait · %s  run · %s  err · %s  done · %s  idle/age", ic.alert, ic.statusGlyph("RUNNING"), ic.errIcon, ic.done, ic.clock)})
 			}
 		}
 	}
@@ -1035,9 +1039,9 @@ func (m *Model) footerLines(states []*sessions.State, hover string, ic iconSet) 
 			pillText := tone
 			if ic.nerd {
 				if tone == "ERROR" {
-					pillText = ic.errIcon + " " + tone
+					pillText = ic.errIcon + "  " + tone
 				} else {
-					pillText = ic.alert + " " + tone
+					pillText = ic.alert + "  " + tone
 				}
 			}
 			return append(out, styledLine{"raw", renderStatusBar(m.width, tone, pillText, detail, action, "? help")})

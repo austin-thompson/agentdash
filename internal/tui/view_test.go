@@ -76,7 +76,7 @@ func TestPaneLayout(t *testing.T) {
 		if height == 24 && (!strings.Contains(out, "\n\nSESSIONS (2)") || !strings.Contains(out, "\n\nACTIVITY")) {
 			t.Fatalf("tall pane is missing separators: %q", out)
 		}
-		if height == 24 && (!strings.Contains(out, "Time      Agent  Event") || !strings.Contains(out, "agy    \uf42e Turn complete")) {
+		if height == 24 && (!strings.Contains(out, "Time      Agent  Event") || !strings.Contains(out, "agy    \uf42e  Turn complete")) {
 			t.Fatalf("activity header or descriptions are misaligned: %q", out)
 		}
 	}
@@ -84,7 +84,7 @@ func TestPaneLayout(t *testing.T) {
 	m.height = 26
 	wideLines := strings.Split(ansi.Strip(m.render(false)), "\n")
 	wideOut := strings.Join(wideLines, "\n")
-	if !strings.Contains(wideOut, "codex  \uf42e Turn complete") {
+	if !strings.Contains(wideOut, "codex  \uf42e  Turn complete") {
 		t.Fatalf("expected second activity row on taller pane:\n%s", wideOut)
 	}
 	if !strings.Contains(wideLines[len(wideLines)-1], "2 done") || !strings.Contains(wideLines[len(wideLines)-1], "? help") {
@@ -520,7 +520,7 @@ func TestHeaderVersionResponsive(t *testing.T) {
 		t.Fatalf("expected right-aligned brand+version on wide header, got %q (w=%d)", wideHeader, ansi.StringWidth(wideHeader))
 	}
 
-	m.width = 54
+	m.width = 56
 	medHeader := strings.Split(ansi.Strip(m.render(false)), "\n")[0]
 	if !strings.HasSuffix(medHeader, "AGENTDASH ") || strings.Contains(medHeader, "v0.5.0") || ansi.StringWidth(medHeader) != m.width {
 		t.Fatalf("expected brand without version on medium header, got %q (w=%d)", medHeader, ansi.StringWidth(medHeader))
@@ -587,13 +587,13 @@ func TestStatusBarPulseSyncScrollAndSpoolError(t *testing.T) {
 	}
 
 	got := bar()
-	if !strings.Contains(got, "\uead3 1 running | \uf46a 12s") || !strings.Contains(got, "? help") {
+	if !strings.Contains(got, "\uead3  1 running | \uf46a  12s") || !strings.Contains(got, "? help") {
 		t.Fatalf("expected running + synced status bar, got %q", got)
 	}
 
 	m.sources[0].busy = true
 	got = bar()
-	if !strings.Contains(got, "\uead3 1 running | \uf46a refreshing…") {
+	if !strings.Contains(got, "\uead3  1 running | \uf46a  refreshing…") {
 		t.Fatalf("expected refreshing status bar, got %q", got)
 	}
 	m.sources[0].busy = false
