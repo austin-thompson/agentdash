@@ -3,7 +3,7 @@
 A terminal dashboard for keeping an eye on AI agents in a 40–50 column split. See remaining quota, spot permission requests and follow local tool activity without leaving the terminal.
 
 ```text
- Overview | Activity (2) | Usage        AGENTDASH v0.5.0
+ Overview | Activity (2) | Usage        AGENTDASH v0.6.0
 ────────────────────────────────────────────────────────
 QUOTA · remaining / reset
 Provider        5h           Weekly
