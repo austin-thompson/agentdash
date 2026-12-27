@@ -72,6 +72,13 @@ var nerdIcons = iconSet{
 	sync:    "\uf46a", // nf-oct-sync
 }
 
+func (ic iconSet) prefix(glyph, text string) string {
+	if glyph == "" {
+		return text
+	}
+	return glyph + "  " + text
+}
+
 func (ic iconSet) statusGlyph(status string) string {
 	if !ic.nerd {
 		return ""
@@ -79,28 +86,28 @@ func (ic iconSet) statusGlyph(status string) string {
 	return ic.status[status]
 }
 
-func (ic iconSet) activityIcon(e schema.Event) string {
+func (ic iconSet) activityIcon(e schema.Event) (string, string) {
 	if !ic.nerd {
-		return ""
+		return "", ""
 	}
 	switch e.Event {
 	case "Error":
-		return ic.errIcon
+		return ic.errIcon, "Error"
 	case "PermissionRequest", "Notification":
-		return ic.alert
+		return ic.alert, "Waiting"
 	case "Stop":
-		return ic.done
+		return ic.done, "Done"
 	}
 	text := strings.ToLower(e.Tool + " " + e.Detail)
 	switch {
 	case strings.Contains(text, "shell"), strings.Contains(text, "command"), strings.Contains(text, "bash"), strings.Contains(text, "exec"), strings.Contains(text, "terminal"):
-		return ic.terminal
+		return ic.terminal, "Shell"
 	case strings.Contains(text, "edit"), strings.Contains(text, "write"), strings.Contains(text, "patch"), strings.Contains(text, "replace"):
-		return ic.edit
+		return ic.edit, "Edit"
 	case strings.Contains(text, "search"), strings.Contains(text, "grep"), strings.Contains(text, "find"), strings.Contains(text, "glob"):
-		return ic.search
+		return ic.search, "Search"
 	case strings.Contains(text, "read"), strings.Contains(text, "file"), strings.Contains(text, "view"):
-		return ic.file
+		return ic.file, "Read"
 	}
-	return ""
+	return "", ""
 }

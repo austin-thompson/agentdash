@@ -90,13 +90,26 @@ func TestNerdFontIconsAndStatusHover(t *testing.T) {
 		t.Fatalf("unexpected status tooltip outside St column: %q", unhovered[m.height-1])
 	}
 
-	// Help drawer shows icon legend row.
-	m.showHelp = true
-	helpOut := ansi.Strip(m.render(false))
-	if !strings.Contains(helpOut, "Icons") || !strings.Contains(helpOut, nerdIcons.alert+"  wait") {
-		t.Fatalf("expected icon legend in help drawer:\n%s", helpOut)
+	// Hover over an Activity event icon in the Overview right column (newest feed item is Read).
+	actX := m.sessionsX[0] + 17
+	actY := m.sessionsY[1] + 4 // blank + ACTIVITY + colhead + rule
+	m.Update(tea.MouseMotionMsg{X: actX, Y: actY})
+	m.now = now
+	actHover := strings.Split(ansi.Strip(m.render(false)), "\n")
+	if !strings.Contains(actHover[m.height-1], "Event: Read") {
+		t.Fatalf("expected Event: Read hover tooltip in Overview at (%d,%d), got %q", actX, actY, actHover[m.height-1])
 	}
-	m.showHelp = false
+
+	// Hover over an Activity event icon on the dedicated Activity tab.
+	m.activeTab = tabActivity
+	m.Update(tea.MouseMotionMsg{X: 17, Y: 5}) // header + rule + ACTIVITY + colhead + rule
+	m.now = now
+	tabHover := strings.Split(ansi.Strip(m.render(false)), "\n")
+	if !strings.Contains(tabHover[m.height-1], "Event: Read") {
+		t.Fatalf("expected Event: Read hover tooltip on Activity tab, got %q", tabHover[m.height-1])
+	}
+	m.activeTab = tabOverview
+	m.hovering = false
 
 	// Check width invariants across narrow, medium, and wide panes.
 	for _, w := range []int{40, 44, 50, 96} {
@@ -201,15 +214,11 @@ func TestNerdFontEdgeCases(t *testing.T) {
 		t.Fatalf("clipped session row triggered phantom hover on footer: %q", shortLines[m.height-1])
 	}
 
-	// Help drawer height gating: 5 omits Icons row, 6 includes it.
+	// Help drawer stays 5 lines in Nerd Font mode (hover tooltips replace the inline icon key).
 	m.hovering = false
 	m.showHelp = true
-	m.height = 5
-	if m.footerHeight() != 5 || strings.Contains(ansi.Strip(m.render(false)), nerdIcons.alert+"  wait") {
-		t.Fatalf("height 5 should use 5-line help without icon legend")
-	}
 	m.height = 6
-	if m.footerHeight() != 6 || !strings.Contains(ansi.Strip(m.render(false)), nerdIcons.alert+"  wait") {
-		t.Fatalf("height 6 should use 6-line help with icon legend")
+	if m.footerHeight() != 5 || strings.Contains(ansi.Strip(m.render(false)), "Icons") {
+		t.Fatalf("expected compact 5-line help drawer without Icons row")
 	}
 }

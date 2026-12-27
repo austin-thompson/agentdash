@@ -437,8 +437,9 @@ func (m *Model) render(plain bool) string {
 		m.sessionsOverflow = false
 		avail := max(0, m.height-len(header)-m.footerHeight())
 		lines := append([]string(nil), header...)
-		lines = append(lines, m.renderActivitySection(m.width, avail, showRules, true, ic)...)
-		return finishPane(lines, m.height, m.width, m.footerLines(states, "", ic))
+		actLines, actHover := m.renderActivitySection(m.width, avail, 0, len(header), showRules, true, ic)
+		lines = append(lines, actLines...)
+		return finishPane(lines, m.height, m.width, m.footerLines(states, actHover, ic))
 	}
 
 	twoCol := !plain && m.width >= 88 && m.height >= 10
@@ -688,12 +689,17 @@ func (m *Model) renderSessionsAndActivity(colW, availH, startX, startY int, show
 		add("", "")
 	}
 	actAvail := max(0, availH-len(lines))
-	lines = append(lines, m.renderActivitySection(colW, actAvail, showRules, false, ic)...)
+	actLines, actHover := m.renderActivitySection(colW, actAvail, startX, startY+len(lines), showRules, false, ic)
+	lines = append(lines, actLines...)
+	if hoverFooter == "" {
+		hoverFooter = actHover
+	}
 	return lines, hoverFooter
 }
 
-func (m *Model) renderActivitySection(colW, availH int, showRules, showEmpty bool, ic iconSet) []string {
+func (m *Model) renderActivitySection(colW, availH, startX, startY int, showRules, showEmpty bool, ic iconSet) ([]string, string) {
 	var lines []string
+	hoverFooter := ""
 	add := func(tone, s string) {
 		lines = append(lines, styleLine(tone, s, colW, false))
 	}
@@ -726,7 +732,7 @@ func (m *Model) renderActivitySection(colW, availH int, showRules, showEmpty boo
 		if showEmpty {
 			add("dim", "No activity yet")
 		}
-		return lines
+		return lines, ""
 	}
 	if showActivityColHead {
 		add("colhead", "Time      Agent  Event")
@@ -743,12 +749,17 @@ func (m *Model) renderActivitySection(colW, availH int, showRules, showEmpty boo
 		if e.CWD != "" && colW >= 48 {
 			detail = e.CWD + " · " + detail
 		}
-		if actIcon := ic.activityIcon(e); actIcon != "" {
-			detail = actIcon + "  " + detail
+		actGlyph, actLabel := ic.activityIcon(e)
+		detail = ic.prefix(actGlyph, detail)
+		prefix := e.TS.Local().Format("15:04:05") + "  " + agentColumn(e.Agent, 5) + "  "
+		rowY := startY + len(lines)
+		iconCol := ansi.StringWidth(prefix)
+		if actLabel != "" && len(lines) < availH && m.hovering && m.pointer.Y == rowY && m.pointer.X >= startX+iconCol && m.pointer.X < startX+min(iconCol+2, colW) {
+			hoverFooter = "Event: " + actLabel
 		}
-		add(activityTone(e, m.now), e.TS.Local().Format("15:04:05")+"  "+agentColumn(e.Agent, 5)+"  "+detail)
+		add(activityTone(e, m.now), prefix+detail)
 	}
-	return lines
+	return lines, hoverFooter
 }
 
 type activityEntry struct {
@@ -920,13 +931,8 @@ func (m *Model) statusAlert(states []*sessions.State) (string, string, string) {
 }
 
 func (m *Model) footerHeight() int {
-	if m.showHelp {
-		if !m.plainIcons && m.height >= 6 {
-			return 6
-		}
-		if m.height >= 5 {
-			return 5
-		}
+	if m.showHelp && m.height >= 5 {
+		return 5
 	}
 	return 1
 }
@@ -948,24 +954,12 @@ func (m *Model) sessionPulse(states []*sessions.State, ic iconSet) string {
 		}
 	}
 	if running > 0 {
-		s := fmt.Sprintf("%d running", running)
-		if ic.nerd {
-			return ic.statusGlyph("RUNNING") + "  " + s
-		}
-		return s
+		return ic.prefix(ic.statusGlyph("RUNNING"), fmt.Sprintf("%d running", running))
 	}
 	if done > 0 {
-		s := fmt.Sprintf("%d done", done)
-		if ic.nerd {
-			return ic.done + "  " + s
-		}
-		return s
+		return ic.prefix(ic.done, fmt.Sprintf("%d done", done))
 	}
-	s := fmt.Sprintf("%d idle", len(states))
-	if ic.nerd {
-		return ic.clock + "  " + s
-	}
-	return s
+	return ic.prefix(ic.clock, fmt.Sprintf("%d idle", len(states)))
 }
 
 func (m *Model) syncStatus(ic iconSet) string {
@@ -974,16 +968,13 @@ func (m *Model) syncStatus(ic iconSet) string {
 	}
 	for _, s := range m.sources {
 		if s.busy {
-			if ic.nerd {
-				return ic.sync + "  refreshing…"
-			}
-			return "refreshing…"
+			return ic.prefix(ic.sync, "refreshing…")
 		}
 	}
 	if !m.lastSync.IsZero() {
 		d := duration(max(0, m.now.Sub(m.lastSync)))
 		if ic.nerd {
-			return ic.sync + "  " + d
+			return ic.prefix(ic.sync, d)
 		}
 		return "synced " + d + " ago"
 	}
@@ -1017,18 +1008,12 @@ func (m *Model) footerLines(states []*sessions.State, hover string, ic iconSet) 
 				styledLine{tone: "dim", text: "Scroll  ↑↓/jk scroll · Tab focus · Esc top/close"},
 				styledLine{tone: "dim", text: "Action  v verbose · b bell · c clear · d ack · r refresh · q quit"},
 			)
-			if ic.nerd && m.height >= 6 {
-				out = append(out, styledLine{tone: "dim", text: fmt.Sprintf("Icons   %s  wait · %s  run · %s  err · %s  done · %s  idle/age", ic.alert, ic.statusGlyph("RUNNING"), ic.errIcon, ic.done, ic.clock)})
-			}
 		} else {
 			out = append(out,
 				styledLine{tone: "dim", text: "h/l ←→ tabs · 1-3 jump · u usage"},
 				styledLine{tone: "dim", text: "↑↓/jk scroll · Tab focus · Esc top"},
 				styledLine{tone: "dim", text: "v all · b bell · c clear · d ack · r refresh · q quit"},
 			)
-			if ic.nerd && m.height >= 6 {
-				out = append(out, styledLine{tone: "dim", text: fmt.Sprintf("%s  wait · %s  run · %s  err · %s  done · %s  idle/age", ic.alert, ic.statusGlyph("RUNNING"), ic.errIcon, ic.done, ic.clock)})
-			}
 		}
 	}
 	if hover != "" && !m.showHelp {
@@ -1036,14 +1021,7 @@ func (m *Model) footerLines(states []*sessions.State, hover string, ic iconSet) 
 	}
 	if !m.showHelp {
 		if tone, detail, action := m.statusAlert(states); tone != "" {
-			pillText := tone
-			if ic.nerd {
-				if tone == "ERROR" {
-					pillText = ic.errIcon + "  " + tone
-				} else {
-					pillText = ic.alert + "  " + tone
-				}
-			}
+			pillText := ic.prefix(ic.statusGlyph(tone), tone)
 			return append(out, styledLine{"raw", renderStatusBar(m.width, tone, pillText, detail, action, "? help")})
 		}
 	}
