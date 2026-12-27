@@ -66,7 +66,7 @@ func TestPaneLayout(t *testing.T) {
 		if height == 1 && !strings.Contains(lines[0], "? help") {
 			t.Fatalf("height 1: footer missing: %q", lines)
 		}
-		if height >= 4 && (!strings.HasPrefix(lines[len(lines)-1], "Overview") || !strings.HasSuffix(lines[len(lines)-1], "? help")) {
+		if height >= 4 && (!strings.Contains(lines[len(lines)-1], "2 done") || !strings.Contains(lines[len(lines)-1], "? help")) {
 			t.Fatalf("height %d: status footer missing: %q", height, lines)
 		}
 		out := strings.Join(lines, "\n")
@@ -76,14 +76,18 @@ func TestPaneLayout(t *testing.T) {
 		if height == 24 && (!strings.Contains(out, "\n\nSESSIONS (2)") || !strings.Contains(out, "\n\nACTIVITY")) {
 			t.Fatalf("tall pane is missing separators: %q", out)
 		}
-		if height == 24 && (!strings.Contains(out, "TIME      AGENT  EVENT") || !strings.Contains(out, "agy    Turn complete") || !strings.Contains(out, "codex  Turn complete")) {
+		if height == 24 && (!strings.Contains(out, "Time      Agent  Event") || !strings.Contains(out, "agy    Turn complete")) {
 			t.Fatalf("activity header or descriptions are misaligned: %q", out)
 		}
 	}
 	m.width = 70
-	m.height = 24
+	m.height = 26
 	wideLines := strings.Split(ansi.Strip(m.render(false)), "\n")
-	if !strings.HasPrefix(wideLines[len(wideLines)-1], "Overview") || !strings.HasSuffix(wideLines[len(wideLines)-1], "q quit  ? help") {
+	wideOut := strings.Join(wideLines, "\n")
+	if !strings.Contains(wideOut, "codex  Turn complete") {
+		t.Fatalf("expected second activity row on taller pane:\n%s", wideOut)
+	}
+	if !strings.Contains(wideLines[len(wideLines)-1], "2 done") || !strings.Contains(wideLines[len(wideLines)-1], "? help") {
 		t.Fatalf("wide footer = %q", wideLines[len(wideLines)-1])
 	}
 }
@@ -160,12 +164,17 @@ func TestQuotaAndTokenSections(t *testing.T) {
 	m.sources[0].rows = m.sources[0].rows[:1]
 	m.sources[0].rows = append(m.sources[0].rows, schema.Meter{Label: "Claude/GPT", Status: "missing"})
 	m.sources[1].rows = append([]schema.Meter{{Label: "Codex", Status: "missing"}}, m.sources[1].rows...)
-	m.height = 11
 	m.states.Apply(schema.Event{Agent: "agy", Session: "session-123456", CWD: "workspace",
 		Model: "gemini-very-long-model-name-medium", Event: "PermissionRequest", TS: m.now})
-	out = ansi.Strip(m.render(false))
-	if !strings.Contains(out, "WAITING") || !strings.Contains(out, "123456") || strings.Contains(out, "LOCAL TOKENS") {
-		t.Fatalf("short loaded pane hid the waiting session or its identity:\n%s", out)
+	for _, h := range []int{11, 12, 14, 16} {
+		m.height = h
+		out = ansi.Strip(m.render(false))
+		if !strings.Contains(out, "WAITING") || !strings.Contains(out, "123456") {
+			t.Fatalf("short loaded pane (height=%d) hid the waiting session or its identity:\n%s", h, out)
+		}
+		if h == 11 && strings.Contains(out, "LOCAL TOKENS") {
+			t.Fatalf("height 11 should hide LOCAL TOKENS:\n%s", out)
+		}
 	}
 }
 
@@ -213,23 +222,23 @@ func TestQuotaHover(t *testing.T) {
 		{tea.MouseMotionMsg{X: 12, Y: 5}, "Last seen 1h 30m ago"},
 		{tea.MouseMotionMsg{X: 0, Y: 7}, "Last seen 0s ago"},
 		{tea.MouseMotionMsg{X: 0, Y: 9}, "Last seen unavailable"},
-		{tea.MouseMotionMsg{X: 15, Y: 5}, rest[m.height-1]},
+		{tea.MouseMotionMsg{X: 15, Y: 5}, "no sessions"},
 	} {
 		m.Update(tc.mouse)
 		m.now = now
 		got := render()
-		if strings.Join(got[:m.height-2], "\n") != strings.Join(rest[:m.height-2], "\n") || got[m.height-1] != tc.want {
+		if strings.Join(got[:m.height-2], "\n") != strings.Join(rest[:m.height-2], "\n") || !strings.Contains(got[m.height-1], tc.want) || !strings.Contains(got[m.height-1], "? help") {
 			t.Fatalf("hover at %v: %q", tc.mouse, got)
 		}
 	}
 	m.Update(tea.MouseMotionMsg{X: 0, Y: 5})
 	m.Update(tea.BlurMsg{})
-	if got := render()[m.height-1]; got != rest[m.height-1] {
+	if got := render()[m.height-1]; strings.Contains(got, "Last seen") || !strings.Contains(got, "no sessions") {
 		t.Fatalf("hover persisted after blur: %q", got)
 	}
 	m.sources[0].rows[0].Observed = m.now
 	fresh := render()
-	if fresh[10] != "" || strings.Join(fresh[11:], "\n") != strings.Join(rest[11:], "\n") {
+	if fresh[10] != "" || strings.Join(fresh[11:m.height-1], "\n") != strings.Join(rest[11:m.height-1], "\n") {
 		t.Fatalf("hiding the key moved the dashboard sections: %q", fresh)
 	}
 }
@@ -287,7 +296,7 @@ func TestActivityDedupAndCWD(t *testing.T) {
 		{Agent: "agy", CWD: "agentdash", TS: t2, Event: "PreToolUse", Detail: "Shell command"},
 	}
 	out := ansi.Strip(m.render(false))
-	if !strings.Contains(out, "TIME      AGENT  EVENT") || !strings.Contains(out, "agentdash · Shell command ×2") {
+	if !strings.Contains(out, "Time      Agent  Event") || !strings.Contains(out, "agentdash · Shell command ×2") {
 		t.Fatalf("expected collapsed activity with CWD:\n%s", out)
 	}
 }
@@ -432,7 +441,7 @@ func TestWideTwoColumnOverview(t *testing.T) {
 	m.Update(tea.MouseMotionMsg{X: 2, Y: 5})
 	m.now = now
 	hovered := strings.Split(ansi.Strip(m.render(false)), "\n")
-	if hovered[m.height-1] != "Last seen 30m ago" {
+	if !strings.Contains(hovered[m.height-1], "Last seen 30m ago") || !strings.Contains(hovered[m.height-1], "? help") {
 		t.Fatalf("expected hover footer in 2-col mode, got %q", hovered[m.height-1])
 	}
 }
@@ -479,16 +488,23 @@ func TestStatusBarAlertCallout(t *testing.T) {
 	m.activeTab = tabUsage
 	lines := strings.Split(ansi.Strip(m.render(false)), "\n")
 	bar := lines[m.height-1]
-	if !strings.Contains(bar, "ERROR · codex · agentdash · Command failed (+1)") || !strings.HasSuffix(bar, "d ack  ? help") {
+	if !strings.Contains(bar, "ERROR") || !strings.Contains(bar, "codex · agentdash · Command failed (+1)") || !strings.Contains(bar, "d ack") || !strings.Contains(bar, "? help") {
 		t.Fatalf("expected prioritized alert in status bar, got %q", bar)
 	}
 
-	// Acknowledge both alerts and confirm resting status bar returns
-	m.Update(tea.KeyPressMsg(tea.Key{Code: 'd'}))
+	// First 'd' acknowledges the displayed ERROR alert, surfacing WAITING next
 	m.Update(tea.KeyPressMsg(tea.Key{Code: 'd'}))
 	lines = strings.Split(ansi.Strip(m.render(false)), "\n")
 	bar = lines[m.height-1]
-	if !strings.HasPrefix(bar, "Usage") || !strings.HasSuffix(bar, "q quit  ? help") {
+	if !strings.Contains(bar, "WAITING") || !strings.Contains(bar, "agy · agentic-workspace · Shell") || strings.Contains(bar, "(+1)") {
+		t.Fatalf("expected WAITING alert after acking ERROR, got %q", bar)
+	}
+
+	// Second 'd' clears remaining alert and returns resting status bar
+	m.Update(tea.KeyPressMsg(tea.Key{Code: 'd'}))
+	lines = strings.Split(ansi.Strip(m.render(false)), "\n")
+	bar = lines[m.height-1]
+	if !strings.Contains(bar, "2 running") || !strings.Contains(bar, "? help") {
 		t.Fatalf("expected resting status bar after ack, got %q", bar)
 	}
 }
@@ -500,13 +516,109 @@ func TestHeaderVersionResponsive(t *testing.T) {
 
 	m.width = 96
 	wideHeader := strings.Split(ansi.Strip(m.render(false)), "\n")[0]
-	if !strings.HasSuffix(wideHeader, "v0.5.0") || ansi.StringWidth(wideHeader) != m.width {
-		t.Fatalf("expected right-aligned version on wide header, got %q (w=%d)", wideHeader, ansi.StringWidth(wideHeader))
+	if !strings.Contains(wideHeader, "AGENTDASH") || !strings.HasSuffix(wideHeader, "v0.5.0") || ansi.StringWidth(wideHeader) != m.width {
+		t.Fatalf("expected right-aligned brand+version on wide header, got %q (w=%d)", wideHeader, ansi.StringWidth(wideHeader))
+	}
+
+	m.width = 50
+	medHeader := strings.Split(ansi.Strip(m.render(false)), "\n")[0]
+	if !strings.HasSuffix(medHeader, "AGENTDASH ") || strings.Contains(medHeader, "v0.5.0") || ansi.StringWidth(medHeader) != m.width {
+		t.Fatalf("expected brand without version on medium header, got %q (w=%d)", medHeader, ansi.StringWidth(medHeader))
 	}
 
 	m.width = 40
 	narrowHeader := strings.Split(ansi.Strip(m.render(false)), "\n")[0]
 	if strings.Contains(narrowHeader, "v0.5.0") || ansi.StringWidth(narrowHeader) > m.width {
 		t.Fatalf("expected version hidden on narrow header, got %q", narrowHeader)
+	}
+}
+
+func TestCompactCount(t *testing.T) {
+	for _, tc := range []struct {
+		n    int
+		want string
+	}{
+		{0, "0"},
+		{14, "14"},
+		{999, "999"},
+		{1000, "1.0k"},
+		{1250, "1.2k"},
+	} {
+		if got := compactCount(tc.n); got != tc.want {
+			t.Errorf("compactCount(%d) = %q, want %q", tc.n, got, tc.want)
+		}
+	}
+}
+
+func TestActivityClearKeybind(t *testing.T) {
+	m := New("", "", false, false)
+	m.width = 80
+	m.height = 20
+	m.states.Apply(schema.Event{Agent: "agy", Session: "s1", TS: m.now, Event: "PreToolUse", Detail: "Shell command"})
+	m.feed = []schema.Event{
+		{Agent: "agy", TS: m.now.Add(-2 * time.Second), Event: "PreToolUse", Detail: "Shell command"},
+		{Agent: "agy", TS: m.now.Add(-time.Second), Event: "Stop", Detail: "Turn complete"},
+	}
+	m.activityScroll = 1
+	before := ansi.Strip(m.render(false))
+	if !strings.Contains(before, "Activity (2)") {
+		t.Fatalf("expected Activity (2) before clear:\n%s", before)
+	}
+
+	m.Update(tea.KeyPressMsg(tea.Key{Code: 'c'}))
+	if len(m.feed) != 0 || m.activityScroll != 0 || len(m.states) != 1 {
+		t.Fatalf("expected feed and scroll cleared while keeping sessions: feed=%d scroll=%d states=%d", len(m.feed), m.activityScroll, len(m.states))
+	}
+	after := ansi.Strip(m.render(false))
+	if !strings.Contains(after, "Activity (0)") || !strings.Contains(after, "SESSIONS (1)") {
+		t.Fatalf("expected Activity (0) and preserved SESSIONS (1) after clear:\n%s", after)
+	}
+}
+
+func TestStatusBarPulseSyncScrollAndSpoolError(t *testing.T) {
+	m := New("", "", false, false)
+	m.width = 96
+	m.height = 20
+	m.states.Apply(schema.Event{Agent: "agy", Session: "s1", TS: m.now, Event: "PreToolUse", Detail: "Shell"})
+	m.lastSync = m.now.Add(-12 * time.Second)
+	bar := func() string {
+		lines := strings.Split(ansi.Strip(m.render(false)), "\n")
+		return lines[m.height-1]
+	}
+
+	got := bar()
+	if !strings.Contains(got, "1 running | synced 12s ago") || !strings.Contains(got, "? help") {
+		t.Fatalf("expected running + synced status bar, got %q", got)
+	}
+
+	m.sources[0].busy = true
+	got = bar()
+	if !strings.Contains(got, "1 running | refreshing…") {
+		t.Fatalf("expected refreshing status bar, got %q", got)
+	}
+	m.sources[0].busy = false
+
+	// Non-overflowing Activity scroll clamps to 0 before status bar renders
+	m.activeTab = tabActivity
+	m.feed = []schema.Event{{Agent: "agy", TS: m.now, Event: "Stop", Detail: "Turn 0"}}
+	m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyDown}))
+	got = bar()
+	if strings.Contains(got, "scrolled ↑") || strings.Contains(got, "Esc live") {
+		t.Fatalf("expected no stale scroll indicator when activity does not overflow, got %q", got)
+	}
+
+	for i := 1; i < 20; i++ {
+		m.feed = append(m.feed, schema.Event{Agent: "agy", TS: m.now.Add(time.Duration(i) * time.Second), Event: "Stop", Detail: fmt.Sprintf("Turn %d", i)})
+	}
+	m.activityScroll = 3
+	got = bar()
+	if !strings.Contains(got, "scrolled ↑3") || !strings.Contains(got, "Esc live") {
+		t.Fatalf("expected scroll state and Esc live hint, got %q", got)
+	}
+
+	m.readFailed = true
+	got = bar()
+	if !strings.Contains(got, "ERROR") || !strings.Contains(got, "Spool read failed") || strings.Contains(got, "r retry") {
+		t.Fatalf("expected spool read error pill without r retry in status bar, got %q", got)
 	}
 }

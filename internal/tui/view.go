@@ -43,6 +43,13 @@ func tokenCount(value float64) string {
 	}
 }
 
+func compactCount(n int) string {
+	if n >= 1000 {
+		return tokenCount(float64(n))
+	}
+	return fmt.Sprintf("%d", n)
+}
+
 func quotaRowWide(label, fiveHour, weekly string, wide bool) string {
 	if wide {
 		return strings.TrimRight(fmt.Sprintf("%-17s %-14s %s", label, fiveHour, weekly), " ")
@@ -196,6 +203,8 @@ func styleLine(tone, s string, width int, plain bool) string {
 	switch tone {
 	case "head":
 		style = style.Bold(true).Foreground(lipgloss.Color("14"))
+	case "colhead":
+		style = style.Bold(true).Foreground(lipgloss.Color("15"))
 	case "ERROR":
 		style = style.Bold(true).Foreground(lipgloss.Color("9"))
 	case "WAITING", "warn", "stale":
@@ -210,15 +219,20 @@ func styleLine(tone, s string, width int, plain bool) string {
 	return style.Render(s)
 }
 
-func renderHeader(width int, active tab, alertTone, version string, plain bool) string {
+func renderHeader(width int, active tab, activityCount int, alertTone, version string, plain bool) string {
 	if plain {
 		return styleLine("head", "AGENTDASH", width, true)
 	}
-	badge := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("14")).Padding(0, 1).Render("AGENTDASH")
-	activeStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("14")).Underline(true)
-	inactiveStyle := lipgloss.NewStyle().Faint(true)
-	names := [tabCount]string{"Overview", "Activity", "Usage"}
-	parts := []string{badge}
+	activeStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("238")).Padding(0, 1)
+	inactiveStyle := lipgloss.NewStyle().Faint(true).Padding(0, 1)
+	inactiveInline := lipgloss.NewStyle().Faint(true)
+	sep := lipgloss.NewStyle().Faint(true).Render("|")
+	names := [tabCount]string{
+		"Overview",
+		fmt.Sprintf("Activity (%s)", compactCount(activityCount)),
+		"Usage",
+	}
+	parts := make([]string, 0, tabCount)
 	for i, name := range names {
 		if tab(i) == active {
 			parts = append(parts, activeStyle.Render(name))
@@ -229,18 +243,23 @@ func renderHeader(width int, active tab, alertTone, version string, plain bool) 
 			if alertTone == "ERROR" {
 				dotStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9"))
 			}
-			parts = append(parts, inactiveStyle.Render(name)+dotStyle.Render("•"))
+			parts = append(parts, " "+inactiveInline.Render(name)+dotStyle.Render("•")+" ")
 			continue
 		}
 		parts = append(parts, inactiveStyle.Render(name))
 	}
-	left := strings.Join(parts, " ")
-	if v := strings.TrimSpace(hooks.StripControl(version)); v != "" {
-		ver := inactiveStyle.Render(v)
-		lw, vw := ansi.StringWidth(left), ansi.StringWidth(ver)
-		if lw+vw+2 <= width {
-			return left + strings.Repeat(" ", width-lw-vw) + ver
+	left := strings.Join(parts, sep)
+	badge := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("14")).Padding(0, 1).Render("AGENTDASH")
+	v := strings.TrimSpace(hooks.StripControl(version))
+	lw := ansi.StringWidth(left)
+	if v != "" {
+		right := badge + " " + inactiveInline.Render(v)
+		if rw := ansi.StringWidth(right); lw+rw+2 <= width {
+			return left + strings.Repeat(" ", width-lw-rw) + right
 		}
+	}
+	if bw := ansi.StringWidth(badge); lw+bw+2 <= width {
+		return left + strings.Repeat(" ", width-lw-bw) + badge
 	}
 	return ansi.Truncate(left, max(1, width), "…")
 }
@@ -310,69 +329,66 @@ func (m *Model) render(plain bool) string {
 	}
 
 	showRules := !plain && m.height >= 12
+	activityCount := len(visibleActivity(m.feed, m.verbose))
 	var header []string
-	header = append(header, renderHeader(m.width, m.activeTab, alertTone(states), m.version, plain))
+	header = append(header, renderHeader(m.width, m.activeTab, activityCount, alertTone(states), m.version, plain))
 	if !plain && showRules {
-		header = append(header, "")
+		header = append(header, styleLine("dim", strings.Repeat("─", max(1, m.width)), m.width, false))
 	}
 
 	if !plain && m.activeTab == tabUsage {
 		m.sessionsX, m.sessionsY = [2]int{}, [2]int{}
 		m.sessionsOverflow = false
-		uFooter := m.footerLines(states, "")
 		lines := append([]string(nil), header...)
 		lines = append(lines, styleLine("head", "TOKENS BY MODEL (5h)", m.width, false))
+		lines = append(lines, styleLine("colhead", alignedRow("Model", fmt.Sprintf("%7s  %7s", "Tokens", "Est."), m.width), m.width, false))
 		if showRules {
 			lines = append(lines, styleLine("dim", strings.Repeat("─", max(1, m.width)), m.width, false))
 		}
 		details := usageLines(usage, m.width)
-		available := max(0, m.height-len(lines)-len(uFooter))
+		available := max(0, m.height-len(lines)-m.footerHeight())
 		m.usageScroll = min(m.usageScroll, max(0, len(details)-available))
 		for _, line := range details[m.usageScroll:min(len(details), m.usageScroll+available)] {
 			lines = append(lines, styleLine(line.tone, line.text, m.width, false))
 		}
-		return finishPane(lines, m.height, m.width, uFooter)
+		return finishPane(lines, m.height, m.width, m.footerLines(states, ""))
 	}
 
 	if !plain && m.activeTab == tabActivity {
 		m.sessionsX, m.sessionsY = [2]int{}, [2]int{}
 		m.sessionsOverflow = false
-		aFooter := m.footerLines(states, "")
-		avail := max(0, m.height-len(header)-len(aFooter))
+		avail := max(0, m.height-len(header)-m.footerHeight())
 		lines := append([]string(nil), header...)
 		lines = append(lines, m.renderActivitySection(m.width, avail, showRules, true)...)
-		return finishPane(lines, m.height, m.width, aFooter)
+		return finishPane(lines, m.height, m.width, m.footerLines(states, ""))
 	}
 
 	twoCol := !plain && m.width >= 88 && m.height >= 10
 	if twoCol {
 		leftW := min(max(42, m.width*44/100), 50)
 		rightW := m.width - leftW - 3
-		footerHint := m.footerLines(states, "")
-		bodyH := max(0, m.height-len(header)-len(footerHint))
+		bodyH := max(0, m.height-len(header)-m.footerHeight())
 		leftLines, hoverFooter := m.renderQuotaColumn(leftW, bodyH, len(header), false, usage, showRules, 0)
-		footer := m.footerLines(states, hoverFooter)
 		rightLines := m.renderSessionsAndActivity(rightW, bodyH, leftW+3, len(header), showRules, states, codexModels, sessionTokens)
 		lines := append([]string(nil), header...)
 		lines = append(lines, joinColumns(leftLines, rightLines, leftW, rightW, m.width)...)
-		return finishPane(lines, m.height, m.width, footer)
+		return finishPane(lines, m.height, m.width, m.footerLines(states, hoverFooter))
 	}
 
-	footerHint := m.footerLines(states, "")
-	availH := max(0, m.height-len(header)-len(footerHint))
+	footerH := m.footerHeight()
+	availH := max(0, m.height-len(header)-footerH)
 	quotaLines, hoverFooter := m.renderQuotaColumn(m.width, availH, len(header), plain, usage, showRules, 5)
 	if plain {
 		return strings.Join(append(header, quotaLines...), "\n")
 	}
-	footer := m.footerLines(states, hoverFooter)
 	lines := append(header, quotaLines...)
-	remH := max(0, m.height-len(lines)-len(footer))
+	remH := max(0, m.height-len(lines)-footerH)
 	if remH >= 8 {
 		lines = append(lines, "")
 		remH--
 	}
 	lines = append(lines, m.renderSessionsAndActivity(m.width, remH, 0, len(lines), showRules, states, codexModels, sessionTokens)...)
-	return finishPane(lines, m.height, m.width, footer)
+	return finishPane(lines, m.height, m.width, m.footerLines(states, hoverFooter))
 }
 
 func (m *Model) renderQuotaColumn(colW, maxH, startY int, plain bool, usage []schema.Meter, showRules bool, reserveBottom int) ([]string, string) {
@@ -384,14 +400,15 @@ func (m *Model) renderQuotaColumn(colW, maxH, startY int, plain bool, usage []sc
 	add := func(tone, s string) {
 		lines = append(lines, styleLine(tone, s, colW, plain))
 	}
-	addSection := func(title string) {
-		add("head", title)
+	add("head", "QUOTA · remaining / reset")
+	if plain {
+		add("head", quotaRowWide("", "5h", "Weekly", false))
+	} else {
+		add("colhead", quotaRowWide("Provider", "5h", "Weekly", wideQuota))
 		if showRules {
 			add("dim", strings.Repeat("─", max(1, colW)))
 		}
 	}
-	addSection("QUOTA · remaining / reset")
-	add("head", quotaRowWide("", "5h", "Weekly", wideQuota))
 	lastSource := ""
 	for _, s := range m.sources {
 		if s.failed && !s.usageOnly {
@@ -436,15 +453,25 @@ func (m *Model) renderQuotaColumn(colW, maxH, startY int, plain bool, usage []sc
 	}
 	// Keep a session and activity row visible on short single-column panes.
 	// The usage tab remains available when the summary does not fit.
-	minRoom := len(usage) + reserveBottom
-	if reserveBottom == 0 {
-		minRoom = len(usage) + 2
+	localHead := 1
+	if !plain {
+		localHead = 2
+		if showRules {
+			localHead = 3
+		}
 	}
+	minRoom := len(usage) + localHead + reserveBottom
 	if plain || maxH >= len(lines)+minRoom {
 		if plain || maxH >= len(lines)+minRoom+4 {
 			add("", "")
 		}
-		addSection("LOCAL TOKENS (5h)")
+		add("head", "LOCAL TOKENS (5h)")
+		if !plain {
+			add("colhead", fmt.Sprintf("%-11s  %-8s %s", "Provider", "Tokens", "Est."))
+			if showRules {
+				add("dim", strings.Repeat("─", max(1, colW)))
+			}
+		}
 		for _, r := range usage {
 			line, tone := usageMeterLine(r, colW)
 			add(tone, line)
@@ -457,12 +484,6 @@ func (m *Model) renderSessionsAndActivity(colW, availH, startX, startY int, show
 	var lines []string
 	add := func(tone, s string) {
 		lines = append(lines, styleLine(tone, s, colW, false))
-	}
-	addSection := func(title string) {
-		add("head", title)
-		if showRules {
-			add("dim", strings.Repeat("─", max(1, colW)))
-		}
 	}
 	sessionRows := max(1, len(states))
 	models := make([]string, len(states))
@@ -479,9 +500,13 @@ func (m *Model) renderSessionsAndActivity(colW, availH, startX, startY int, show
 	if m.readFailed {
 		sessionRows++
 	}
+	showSessionColHead := len(states) > 0 && availH >= 4
+	if showSessionColHead {
+		sessionRows++
+	}
 	spaced := availH >= sessionRows+5
 	sessionsStart := len(lines)
-	room := max(1, (availH-4)/2)
+	room := max(1, (availH-5)/2)
 	if spaced {
 		room = len(states)
 	}
@@ -503,7 +528,22 @@ func (m *Model) renderSessionsAndActivity(colW, availH, startX, startY int, show
 			sessionHead += " · ↑↓"
 		}
 	}
-	addSection(sessionHead)
+	add("head", sessionHead)
+	visibleStates := states
+	if len(states) > 0 {
+		end := min(len(states), m.sessionScroll+room)
+		visibleStates = states[m.sessionScroll:end]
+	}
+	agentWidth := 5
+	for _, s := range visibleStates {
+		agentWidth = max(agentWidth, min(ansi.StringWidth(sessionAgent(s.Last)), colW/4))
+	}
+	if showSessionColHead {
+		add("colhead", fmt.Sprintf("%-7s %5s  %s  %s", "Status", "Age", agentColumn("Agent", agentWidth), "Session"))
+	}
+	if showRules && availH >= 3 {
+		add("dim", strings.Repeat("─", max(1, colW)))
+	}
 	if m.readFailed {
 		add("ERROR", "Cannot read event spool")
 	}
@@ -513,15 +553,6 @@ func (m *Model) renderSessionsAndActivity(colW, availH, startX, startY int, show
 		} else {
 			add("dim", "No events since launch")
 		}
-	}
-	visibleStates := states
-	if len(states) > 0 {
-		end := min(len(states), m.sessionScroll+room)
-		visibleStates = states[m.sessionScroll:end]
-	}
-	agentWidth := 5
-	for _, s := range visibleStates {
-		agentWidth = max(agentWidth, min(ansi.StringWidth(sessionAgent(s.Last)), colW/4))
 	}
 	for offset, s := range visibleStates {
 		i := m.sessionScroll + offset
@@ -580,17 +611,20 @@ func (m *Model) renderActivitySection(colW, availH int, showRules, showEmpty boo
 		mode += fmt.Sprintf(" · ↑%d", m.activityScroll)
 	}
 	add("head", "ACTIVITY"+mode)
-	if showRules {
-		add("dim", strings.Repeat("─", max(1, colW)))
-	}
 	if len(entries) == 0 {
+		if showRules {
+			add("dim", strings.Repeat("─", max(1, colW)))
+		}
 		if showEmpty {
 			add("dim", "No activity yet")
 		}
 		return lines
 	}
 	if showActivityColHead {
-		add("dim", "TIME      AGENT  EVENT")
+		add("colhead", "Time      Agent  Event")
+	}
+	if showRules {
+		add("dim", strings.Repeat("─", max(1, colW)))
 	}
 	for _, entry := range entries[m.activityScroll:min(len(entries), m.activityScroll+activityAvail)] {
 		e := entry.event
@@ -658,17 +692,6 @@ func sessionDetailLabel(model string, tokens schema.TokenCounts) string {
 	return tok
 }
 
-func (m *Model) tabName() string {
-	switch m.activeTab {
-	case tabActivity:
-		return "Activity"
-	case tabUsage:
-		return "Usage"
-	default:
-		return "Overview"
-	}
-}
-
 func statusBar(width int, left, right string) string {
 	if width <= 0 {
 		return ""
@@ -687,7 +710,58 @@ func statusBar(width int, left, right string) string {
 	return left + strings.Repeat(" ", pad) + right
 }
 
-func (m *Model) statusAlert(states []*sessions.State) (string, string, bool) {
+func renderStatusBar(width int, pillTone, pillText, leftText, rightAction, helpLabel string) string {
+	if width <= 0 {
+		return ""
+	}
+	bg := lipgloss.Color("236")
+	barText := lipgloss.NewStyle().Foreground(lipgloss.Color("250")).Background(bg)
+	barFaint := lipgloss.NewStyle().Faint(true).Background(bg)
+	fill := func(n int) string {
+		if n <= 0 {
+			return ""
+		}
+		return barText.Render(strings.Repeat(" ", n))
+	}
+	helpPill := lipgloss.NewStyle().Foreground(lipgloss.Color("252")).Background(lipgloss.Color("238")).Padding(0, 1).Render(helpLabel)
+	right := helpPill
+	if rightAction != "" {
+		candidate := barText.Render(" "+rightAction+" ") + barFaint.Render("|") + barText.Render(" ") + helpPill
+		if ansi.StringWidth(candidate)+10 <= width {
+			right = candidate
+		}
+	}
+	rw := ansi.StringWidth(right)
+	if rw >= width {
+		return ansi.Truncate(right, width, "…")
+	}
+	var left string
+	if pillText != "" {
+		pillStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("214")).Padding(0, 1)
+		if pillTone == "ERROR" {
+			pillStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("9")).Padding(0, 1)
+		}
+		pill := pillStyle.Render(pillText)
+		pw := ansi.StringWidth(pill)
+		avail := max(0, width-rw-pw-2)
+		if avail > 0 && leftText != "" {
+			detail := ansi.Truncate(hooks.Safe(leftText), avail, "…")
+			left = pill + barText.Render(" "+detail)
+		} else {
+			left = ansi.Truncate(pill, max(1, width-rw), "…")
+		}
+	} else {
+		avail := max(0, width-rw-2)
+		if avail > 0 && leftText != "" {
+			trimmed := ansi.Truncate(hooks.Safe(leftText), avail, "…")
+			left = barText.Render(" " + trimmed)
+		}
+	}
+	pad := width - ansi.StringWidth(left) - rw
+	return left + fill(pad) + right
+}
+
+func topAlert(states []*sessions.State) (*sessions.State, string, int) {
 	var top *sessions.State
 	topTone := ""
 	count := 0
@@ -702,9 +776,13 @@ func (m *Model) statusAlert(states []*sessions.State) (string, string, bool) {
 			topTone = alert
 		}
 	}
-	if top != nil {
+	return top, topTone, count
+}
+
+func (m *Model) statusAlert(states []*sessions.State) (string, string, string) {
+	if top, topTone, count := topAlert(states); top != nil {
 		e := top.Last
-		parts := []string{topTone, sessionAgent(e)}
+		parts := []string{sessionAgent(e)}
 		if e.CWD != "" {
 			parts = append(parts, e.CWD)
 		}
@@ -717,51 +795,116 @@ func (m *Model) statusAlert(states []*sessions.State) (string, string, bool) {
 		if count > 1 {
 			msg += fmt.Sprintf(" (+%d)", count-1)
 		}
-		return msg, topTone, true
+		return topTone, msg, "d ack"
 	}
 	for _, s := range m.sources {
 		if s.failed {
-			return s.name + " poll failed", "ERROR", false
+			return "ERROR", s.name + " poll failed", "r retry"
 		}
 	}
-	return "", "", false
+	if m.readFailed {
+		return "ERROR", "Spool read failed", ""
+	}
+	return "", "", ""
+}
+
+func (m *Model) footerHeight() int {
+	if m.showHelp && m.height >= 5 {
+		return 5
+	}
+	return 1
+}
+
+func (m *Model) sessionPulse(states []*sessions.State) string {
+	if len(states) == 0 {
+		if m.demo {
+			return ""
+		}
+		return "no sessions"
+	}
+	running, done := 0, 0
+	for _, s := range states {
+		switch s.Status(m.now) {
+		case "RUNNING", "ACTIVE":
+			running++
+		case "DONE":
+			done++
+		}
+	}
+	if running > 0 {
+		return fmt.Sprintf("%d running", running)
+	}
+	if done > 0 {
+		return fmt.Sprintf("%d done", done)
+	}
+	return fmt.Sprintf("%d idle", len(states))
+}
+
+func (m *Model) syncStatus() string {
+	if m.demo {
+		return "demo"
+	}
+	for _, s := range m.sources {
+		if s.busy {
+			return "refreshing…"
+		}
+	}
+	if !m.lastSync.IsZero() {
+		return "synced " + duration(max(0, m.now.Sub(m.lastSync))) + " ago"
+	}
+	return ""
+}
+
+func (m *Model) activeScrollOffset() int {
+	switch m.activeTab {
+	case tabUsage:
+		return m.usageScroll
+	case tabActivity:
+		return m.activityScroll
+	default:
+		if m.focusSessions && m.sessionScroll > 0 {
+			return m.sessionScroll
+		}
+		if m.activityScroll > 0 {
+			return m.activityScroll
+		}
+		return m.sessionScroll
+	}
 }
 
 func (m *Model) footerLines(states []*sessions.State, hover string) []styledLine {
 	var out []styledLine
 	if m.showHelp && m.height >= 5 {
-		out = append(out, styledLine{"dim", strings.Repeat("─", max(1, m.width))})
+		out = append(out, styledLine{tone: "dim", text: strings.Repeat("─", max(1, m.width))})
 		if m.width >= 60 {
 			out = append(out,
-				styledLine{"dim", "Nav     h/l ←→ tabs · 1-3 jump · u usage · ? help"},
-				styledLine{"dim", "Scroll  ↑↓/jk scroll · Tab focus · Esc top/close"},
-				styledLine{"dim", "Action  v verbose · b bell · d ack · r refresh · q quit"},
+				styledLine{tone: "dim", text: "Nav     h/l ←→ tabs · 1-3 jump · u usage · ? help"},
+				styledLine{tone: "dim", text: "Scroll  ↑↓/jk scroll · Tab focus · Esc top/close"},
+				styledLine{tone: "dim", text: "Action  v verbose · b bell · c clear · d ack · r refresh · q quit"},
 			)
 		} else {
 			out = append(out,
-				styledLine{"dim", "h/l ←→ tabs · 1-3 jump · u usage"},
-				styledLine{"dim", "↑↓/jk scroll · Tab focus · Esc top"},
-				styledLine{"dim", "v all · b bell · d ack · r refresh · q quit"},
+				styledLine{tone: "dim", text: "h/l ←→ tabs · 1-3 jump · u usage"},
+				styledLine{tone: "dim", text: "↑↓/jk scroll · Tab focus · Esc top"},
+				styledLine{tone: "dim", text: "v all · b bell · c clear · d ack · r refresh · q quit"},
 			)
 		}
 	}
 	if hover != "" && !m.showHelp {
-		return append(out, styledLine{"dim", hover})
+		return append(out, styledLine{"raw", renderStatusBar(m.width, "", "", hover, "", "? help")})
 	}
 	if !m.showHelp {
-		if alert, tone, ackable := m.statusAlert(states); alert != "" {
-			right := "? help"
-			if m.width >= 48 {
-				if ackable {
-					right = "d ack  ? help"
-				} else {
-					right = "r retry  ? help"
-				}
-			}
-			return append(out, styledLine{tone, statusBar(m.width, alert, right)})
+		if tone, detail, action := m.statusAlert(states); tone != "" {
+			return append(out, styledLine{"raw", renderStatusBar(m.width, tone, tone, detail, action, "? help")})
 		}
 	}
-	parts := []string{m.tabName()}
+	var parts []string
+	if pulse := m.sessionPulse(states); pulse != "" {
+		parts = append(parts, pulse)
+	}
+	if sync := m.syncStatus(); sync != "" {
+		parts = append(parts, sync)
+	}
 	if m.verbose {
 		parts = append(parts, "verbose")
 	}
@@ -771,13 +914,17 @@ func (m *Model) footerLines(states []*sessions.State, hover string) []styledLine
 	if m.activeTab == tabOverview && m.focusSessions {
 		parts = append(parts, "sessions ↑↓")
 	}
-	right := "? help"
-	if m.showHelp {
-		right = "? close"
-	} else if m.width >= 48 {
-		right = "q quit  ? help"
+	action := ""
+	if scrolled := m.activeScrollOffset(); scrolled > 0 {
+		parts = append(parts, fmt.Sprintf("scrolled ↑%d", scrolled))
+		action = "Esc live"
 	}
-	return append(out, styledLine{"dim", statusBar(m.width, strings.Join(parts, " · "), right)})
+	helpLabel := "? help"
+	if m.showHelp {
+		helpLabel = "? close"
+		action = ""
+	}
+	return append(out, styledLine{"raw", renderStatusBar(m.width, "", "", strings.Join(parts, " | "), action, helpLabel)})
 }
 
 func finishPane(lines []string, height, width int, footer []styledLine) string {
@@ -793,6 +940,10 @@ func finishPane(lines []string, height, width int, footer []styledLine) string {
 		lines = append(lines, "")
 	}
 	for _, f := range footer {
+		if f.tone == "raw" {
+			lines = append(lines, f.text)
+			continue
+		}
 		lines = append(lines, styleLine(f.tone, f.text, width, false))
 	}
 	return strings.Join(lines, "\n")

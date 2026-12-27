@@ -36,6 +36,7 @@ type Model struct {
 	states                          sessions.Table
 	feed                            []schema.Event
 	now                             time.Time
+	lastSync                        time.Time
 	verbose, bell, readFailed, seen bool
 	width, height                   int
 	codexHome, userHome             string
@@ -100,6 +101,7 @@ func (m *Model) accept(r result) {
 	s.next = m.now.Add(50 * time.Second)
 	if !s.failed {
 		s.rows = r.rows
+		m.lastSync = m.now
 	}
 }
 func (m *Model) Once() (string, bool) {
@@ -283,6 +285,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scrollBy(1, m.focusSessions)
 		case "b":
 			m.bell = !m.bell
+		case "c":
+			m.feed = nil
+			m.activityScroll = 0
 		case "r":
 			if m.demo {
 				m.demoFresh = !m.demoFresh
@@ -294,11 +299,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.sources[i].next = time.Time{}
 			}
 		case "d":
-			for _, s := range m.states.List(m.now) {
-				if s.Alert() != "" {
-					s.Acknowledge()
-					break
-				}
+			if top, _, _ := topAlert(m.states.List(m.now)); top != nil {
+				top.Acknowledge()
 			}
 		}
 	case result:
