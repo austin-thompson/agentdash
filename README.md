@@ -3,7 +3,8 @@
 A terminal dashboard for keeping an eye on AI agents in a 40–50 column split. See remaining quota, spot permission requests and follow local tool activity without leaving the terminal.
 
 ```text
-AGENTDASH
+AGENTDASH  Overview  Activity  Usage   v0.5.0
+
 QUOTA · remaining / reset
                 5h           Weekly
 Google (Antigravity)
@@ -30,7 +31,7 @@ ACTIVITY
 TIME      AGENT  EVENT
 19:04:12  codex  api · WAITING (Shell)
 19:04:06  agy    web · Shell command ×2
-(q) quit  (u) usage  (v) all  (b) bell  (d) ack  (r) refresh
+WAITING · codex · api · Shell          ? help
 ```
 
 Illustrative output. Early development. No hosted service or dashboard account required.
