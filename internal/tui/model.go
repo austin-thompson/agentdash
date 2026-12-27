@@ -20,6 +20,16 @@ type source struct {
 	usageOnly    bool
 	next         time.Time
 }
+type tab int
+
+const (
+	tabOverview tab = iota
+	tabActivity
+	tabUsage
+)
+
+const tabCount = 3
+
 type Model struct {
 	sources                         []source
 	reader                          *spool.Reader
@@ -32,15 +42,21 @@ type Model struct {
 	titles                          adapters.Titles
 	titlesBusy                      bool
 	nextTitles                      time.Time
-	showUsage                       bool
+	activeTab                       tab
+	showHelp                        bool
 	usageScroll                     int
 	sessionScroll, activityScroll   int
 	focusSessions                   bool
-	sessionsY                       [2]int
+	sessionsX, sessionsY            [2]int
 	sessionsOverflow                bool
 	pointer                         tea.Mouse
 	hovering                        bool
 	demo, demoFresh                 bool
+	version                         string
+}
+
+func (m *Model) SetVersion(v string) {
+	m.version = v
 }
 
 func New(path, dir string, verbose, bell bool) *Model {
@@ -152,12 +168,29 @@ func (m *Model) ingest(events []schema.Event) bool {
 }
 
 func (m *Model) scrollBy(delta int, sessionsTarget bool) {
-	if m.showUsage {
+	switch m.activeTab {
+	case tabUsage:
 		m.usageScroll = max(0, m.usageScroll+delta)
-	} else if sessionsTarget && m.sessionsOverflow {
-		m.sessionScroll = max(0, m.sessionScroll+delta)
-	} else {
+	case tabActivity:
 		m.activityScroll = max(0, m.activityScroll+delta)
+	default:
+		if sessionsTarget && m.sessionsOverflow {
+			m.sessionScroll = max(0, m.sessionScroll+delta)
+		} else {
+			m.activityScroll = max(0, m.activityScroll+delta)
+		}
+	}
+}
+
+func (m *Model) switchTab(next tab) {
+	if next == m.activeTab {
+		return
+	}
+	m.activeTab = next
+	m.showHelp = false
+	m.hovering = false
+	if next == tabUsage {
+		m.usageScroll = 0
 	}
 }
 
@@ -195,11 +228,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.hovering = true
 	case tea.MouseWheelMsg:
 		m.pointer = tea.Mouse(v)
+		inSessions := v.Y >= m.sessionsY[0] && v.Y < m.sessionsY[1] &&
+			(m.sessionsX[1] == 0 || (v.X >= m.sessionsX[0] && v.X < m.sessionsX[1]))
 		switch v.Button {
 		case tea.MouseWheelUp:
-			m.scrollBy(-1, v.Y >= m.sessionsY[0] && v.Y < m.sessionsY[1])
+			m.scrollBy(-1, inSessions)
 		case tea.MouseWheelDown:
-			m.scrollBy(1, v.Y >= m.sessionsY[0] && v.Y < m.sessionsY[1])
+			m.scrollBy(1, inSessions)
 		}
 	case tea.BlurMsg:
 		m.hovering = false
@@ -207,19 +242,39 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch v.String() {
 		case "ctrl+c", "q":
 			return m, tea.Quit
+		case "left", "h":
+			m.switchTab((m.activeTab + tabCount - 1) % tabCount)
+		case "right", "l":
+			m.switchTab((m.activeTab + 1) % tabCount)
+		case "1":
+			m.switchTab(tabOverview)
+		case "2":
+			m.switchTab(tabActivity)
+		case "3":
+			m.switchTab(tabUsage)
 		case "v":
 			m.verbose = !m.verbose
 			m.activityScroll = 0
 		case "u":
-			m.showUsage = !m.showUsage
-			m.usageScroll = 0
+			if m.activeTab == tabUsage {
+				m.switchTab(tabOverview)
+			} else {
+				m.switchTab(tabUsage)
+			}
+		case "?":
+			m.showHelp = !m.showHelp
 			m.hovering = false
 		case "esc":
+			if m.showHelp {
+				m.showHelp = false
+				break
+			}
 			m.hovering = false
 			m.sessionScroll = 0
 			m.activityScroll = 0
+			m.usageScroll = 0
 		case "tab":
-			if !m.showUsage && m.sessionsOverflow {
+			if m.activeTab == tabOverview && m.sessionsOverflow {
 				m.focusSessions = !m.focusSessions
 			}
 		case "up", "k":

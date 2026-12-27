@@ -63,11 +63,11 @@ func TestPaneLayout(t *testing.T) {
 		if len(lines) != height {
 			t.Fatalf("height %d: got %d lines: %q", height, len(lines), lines)
 		}
-		if height == 1 && !strings.HasPrefix(lines[0], "(q)quit") {
+		if height == 1 && !strings.Contains(lines[0], "? help") {
 			t.Fatalf("height 1: footer missing: %q", lines)
 		}
-		if height >= 4 && (!strings.HasPrefix(lines[len(lines)-2], "(q) quit") || !strings.Contains(lines[len(lines)-1], "(r) refresh")) {
-			t.Fatalf("height %d: 2-line narrow footer missing: %q", height, lines)
+		if height >= 4 && (!strings.HasPrefix(lines[len(lines)-1], "Overview") || !strings.HasSuffix(lines[len(lines)-1], "? help")) {
+			t.Fatalf("height %d: status footer missing: %q", height, lines)
 		}
 		out := strings.Join(lines, "\n")
 		if height == 8 && strings.Contains(out, "\n\n") {
@@ -83,7 +83,7 @@ func TestPaneLayout(t *testing.T) {
 	m.width = 70
 	m.height = 24
 	wideLines := strings.Split(ansi.Strip(m.render(false)), "\n")
-	if wideLines[len(wideLines)-1] != "(q) quit  (u) usage  (v) all  (b) bell  (d) ack  (r) refresh" {
+	if !strings.HasPrefix(wideLines[len(wideLines)-1], "Overview") || !strings.HasSuffix(wideLines[len(wideLines)-1], "q quit  ? help") {
 		t.Fatalf("wide footer = %q", wideLines[len(wideLines)-1])
 	}
 }
@@ -118,10 +118,10 @@ func TestUsageAndSessionModels(t *testing.T) {
 	if !strings.Contains(out, "gemini-test · medium") || !strings.Contains(out, "test-model · high  (~100)") {
 		t.Fatal(out)
 	}
-	m.showUsage = true
+	m.activeTab = tabUsage
 	m.height = 8
 	out = ansi.Strip(m.render(false))
-	for _, want := range []string{"TOKENS BY MODEL (5h)", "CODEX", "test-model", "~100", "in 60 · out 40", "reasoning 10", "(u)sessions"} {
+	for _, want := range []string{"TOKENS BY MODEL (5h)", "CODEX", "test-model", "~100", "in 60 · out 40", "reasoning 10", "Usage", "? help"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in %q", want, out)
 		}
@@ -268,7 +268,7 @@ func TestCostEstimatesInViews(t *testing.T) {
 	if !strings.Contains(out, "Codex        ~25.1M   ~$4.15 (99% cached)") {
 		t.Fatalf("missing provider cost estimate and cache pct:\n%s", out)
 	}
-	m.showUsage = true
+	m.activeTab = tabUsage
 	m.height = 10
 	out = ansi.Strip(m.render(false))
 	if !strings.Contains(out, "CODEX") || !strings.Contains(out, "gpt-6.3-astra") || !strings.Contains(out, "~25.1M   ~$4.15") || !strings.Contains(out, "cached 24.7M (99%)") {
@@ -358,5 +358,155 @@ func TestStartBackfillsRecentEvents(t *testing.T) {
 	}
 	if !m.seen || len(m.states) != 1 || len(m.feed) != 1 {
 		t.Fatalf("expected recent event backfilled: seen=%v states=%d feed=%d", m.seen, len(m.states), len(m.feed))
+	}
+}
+
+func TestTabsAndAlertBadge(t *testing.T) {
+	m := New("", "", false, false)
+	m.width = 60
+	m.height = 16
+	m.states.Apply(schema.Event{Agent: "agy", Session: "s-alert", TS: m.now, Event: "PermissionRequest", Detail: "Shell"})
+	m.feed = []schema.Event{
+		{Agent: "agy", CWD: "agentdash", TS: m.now, Event: "PreToolUse", Detail: "Shell command"},
+	}
+
+	// Switch right: Overview -> Activity
+	m.Update(tea.KeyPressMsg(tea.Key{Code: 'l'}))
+	if m.activeTab != tabActivity {
+		t.Fatalf("expected tabActivity, got %v", m.activeTab)
+	}
+	out := ansi.Strip(m.render(false))
+	if !strings.Contains(out, "Overview•") || !strings.Contains(out, "ACTIVITY") || !strings.Contains(out, "agentdash · Shell command") {
+		t.Fatalf("expected alert badge and full activity tab:\n%s", out)
+	}
+
+	// Switch right: Activity -> Usage
+	m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyRight}))
+	if m.activeTab != tabUsage {
+		t.Fatalf("expected tabUsage, got %v", m.activeTab)
+	}
+	// 'u' toggles back to Overview
+	m.Update(tea.KeyPressMsg(tea.Key{Code: 'u'}))
+	if m.activeTab != tabOverview {
+		t.Fatalf("expected tabOverview via u toggle, got %v", m.activeTab)
+	}
+	// Direct number jump and left wrap
+	m.Update(tea.KeyPressMsg(tea.Key{Code: '2'}))
+	if m.activeTab != tabActivity {
+		t.Fatalf("expected tabActivity via '2', got %v", m.activeTab)
+	}
+	m.Update(tea.KeyPressMsg(tea.Key{Code: 'h'}))
+	m.Update(tea.KeyPressMsg(tea.Key{Code: 'h'}))
+	if m.activeTab != tabUsage {
+		t.Fatalf("expected wrap to tabUsage, got %v", m.activeTab)
+	}
+}
+
+func TestWideTwoColumnOverview(t *testing.T) {
+	m := New("", "", false, false)
+	m.width = 96
+	m.height = 20
+	now := m.now
+	m.sources[0].rows = []schema.Meter{{
+		Label: "Gemini", Observed: now.Add(-30 * time.Minute),
+		Windows: []schema.Window{{Name: "5h", Value: 75}, {Name: "weekly", Value: 90}},
+	}}
+	m.states.Apply(schema.Event{Agent: "codex", Session: "wide-sess", CWD: "agentdash", TS: now, Event: "PreToolUse", Detail: "Shell"})
+	m.feed = []schema.Event{{Agent: "codex", CWD: "agentdash", TS: now, Event: "PreToolUse", Detail: "Shell"}}
+
+	raw := m.render(false)
+	lines := strings.Split(raw, "\n")
+	if len(lines) != m.height {
+		t.Fatalf("got %d lines, want %d", len(lines), m.height)
+	}
+	for i, line := range lines {
+		if w := lipgloss.Width(line); w > m.width {
+			t.Fatalf("line %d width %d exceeds %d: %q", i, w, m.width, ansi.Strip(line))
+		}
+	}
+	plain := ansi.Strip(raw)
+	if !strings.Contains(plain, "QUOTA · remaining / reset") || !strings.Contains(plain, "│ SESSIONS (1)") {
+		t.Fatalf("expected side-by-side quota and sessions columns:\n%s", plain)
+	}
+	// Quota hover still works in the left column
+	m.Update(tea.MouseMotionMsg{X: 2, Y: 5})
+	m.now = now
+	hovered := strings.Split(ansi.Strip(m.render(false)), "\n")
+	if hovered[m.height-1] != "Last seen 30m ago" {
+		t.Fatalf("expected hover footer in 2-col mode, got %q", hovered[m.height-1])
+	}
+}
+
+func TestHelpDrawerToggle(t *testing.T) {
+	m := New("", "", false, false)
+	m.height = 20
+	for _, width := range []int{40, 96} {
+		m.width = width
+		m.showHelp = false
+		m.Update(tea.KeyPressMsg(tea.Key{Code: '?'}))
+		if !m.showHelp {
+			t.Fatalf("width %d: expected '?' to open help", width)
+		}
+		raw := m.render(false)
+		lines := strings.Split(raw, "\n")
+		if len(lines) != m.height {
+			t.Fatalf("width %d: got %d lines, want %d", width, len(lines), m.height)
+		}
+		for i, line := range lines {
+			if w := lipgloss.Width(line); w > width {
+				t.Fatalf("width %d line %d width %d exceeds %d: %q", width, i, w, width, ansi.Strip(line))
+			}
+		}
+		plain := ansi.Strip(raw)
+		if !strings.Contains(plain, "h/l") || !strings.Contains(plain, "? close") {
+			t.Fatalf("width %d: help drawer missing bindings or close hint:\n%s", width, plain)
+		}
+		m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEscape}))
+		if m.showHelp {
+			t.Fatalf("width %d: expected Esc to close help", width)
+		}
+	}
+}
+
+func TestStatusBarAlertCallout(t *testing.T) {
+	m := New("", "", false, false)
+	m.width = 96
+	m.height = 20
+	m.states.Apply(schema.Event{Agent: "agy", Session: "s1", CWD: "agentic-workspace", Tool: "Shell", TS: m.now, Event: "PermissionRequest"})
+	m.states.Apply(schema.Event{Agent: "codex", Session: "s2", CWD: "agentdash", TS: m.now.Add(-time.Second), Event: "Error", Detail: "Command failed"})
+
+	// Switch to Usage tab: highest-priority alert (ERROR) still shows in status bar with (+1)
+	m.activeTab = tabUsage
+	lines := strings.Split(ansi.Strip(m.render(false)), "\n")
+	bar := lines[m.height-1]
+	if !strings.Contains(bar, "ERROR · codex · agentdash · Command failed (+1)") || !strings.HasSuffix(bar, "d ack  ? help") {
+		t.Fatalf("expected prioritized alert in status bar, got %q", bar)
+	}
+
+	// Acknowledge both alerts and confirm resting status bar returns
+	m.Update(tea.KeyPressMsg(tea.Key{Code: 'd'}))
+	m.Update(tea.KeyPressMsg(tea.Key{Code: 'd'}))
+	lines = strings.Split(ansi.Strip(m.render(false)), "\n")
+	bar = lines[m.height-1]
+	if !strings.HasPrefix(bar, "Usage") || !strings.HasSuffix(bar, "q quit  ? help") {
+		t.Fatalf("expected resting status bar after ack, got %q", bar)
+	}
+}
+
+func TestHeaderVersionResponsive(t *testing.T) {
+	m := New("", "", false, false)
+	m.SetVersion("v0.5.0")
+	m.height = 16
+
+	m.width = 96
+	wideHeader := strings.Split(ansi.Strip(m.render(false)), "\n")[0]
+	if !strings.HasSuffix(wideHeader, "v0.5.0") || ansi.StringWidth(wideHeader) != m.width {
+		t.Fatalf("expected right-aligned version on wide header, got %q (w=%d)", wideHeader, ansi.StringWidth(wideHeader))
+	}
+
+	m.width = 40
+	narrowHeader := strings.Split(ansi.Strip(m.render(false)), "\n")[0]
+	if strings.Contains(narrowHeader, "v0.5.0") || ansi.StringWidth(narrowHeader) > m.width {
+		t.Fatalf("expected version hidden on narrow header, got %q", narrowHeader)
 	}
 }
