@@ -76,7 +76,7 @@ func TestPaneLayout(t *testing.T) {
 		if height == 24 && (!strings.Contains(out, "\n\nSESSIONS (2)") || !strings.Contains(out, "\n\nACTIVITY")) {
 			t.Fatalf("tall pane is missing separators: %q", out)
 		}
-		if height == 24 && (!strings.Contains(out, "Time      Agent  Event") || !strings.Contains(out, "agy    Turn complete")) {
+		if height == 24 && (!strings.Contains(out, "Time      Agent  Event") || !strings.Contains(out, "agy    \uf42e Turn complete")) {
 			t.Fatalf("activity header or descriptions are misaligned: %q", out)
 		}
 	}
@@ -84,7 +84,7 @@ func TestPaneLayout(t *testing.T) {
 	m.height = 26
 	wideLines := strings.Split(ansi.Strip(m.render(false)), "\n")
 	wideOut := strings.Join(wideLines, "\n")
-	if !strings.Contains(wideOut, "codex  Turn complete") {
+	if !strings.Contains(wideOut, "codex  \uf42e Turn complete") {
 		t.Fatalf("expected second activity row on taller pane:\n%s", wideOut)
 	}
 	if !strings.Contains(wideLines[len(wideLines)-1], "2 done") || !strings.Contains(wideLines[len(wideLines)-1], "? help") {
@@ -99,7 +99,7 @@ func TestSessionTitleAndFallback(t *testing.T) {
 	m.states.Apply(schema.Event{Agent: "agy", Session: "01a2a3-untitled", CWD: "agentic-workspace", TS: m.now, Event: "Stop"})
 	m.titles = adapters.Titles{"codex": {"01a2a3-titled": "Review dashboard session titles"}}
 	out := ansi.Strip(m.render(false))
-	if !strings.Contains(out, "Review dashboard …") || !strings.Contains(out, "agentic-w…  titled") {
+	if !strings.Contains(out, "Review dashboard sessi…") || !strings.Contains(out, "agentic-worksp…  titled") {
 		t.Fatal(out)
 	}
 }
@@ -211,15 +211,15 @@ func TestQuotaHover(t *testing.T) {
 	m.sources[1].rows = []schema.Meter{{Label: "Codex", Status: "missing"}}
 	render := func() []string { return strings.Split(ansi.Strip(m.render(false)), "\n") }
 	rest := render()
-	if rest[5] != "Claude/GPT ••   80% / —      —" || rest[7] != "Gemini          98% / —      —" ||
-		rest[10] != "Last seen  • 10m+  •• 1h+  ••• 6h+" {
-		t.Fatalf("misaligned quota rows or missing key: %q", rest)
+	if rest[5] != "Claude/GPT \uf43a    80% / —      —" || rest[7] != "Gemini          98% / —      —" ||
+		strings.Contains(strings.Join(rest, "\n"), "Last seen  • 10m+") {
+		t.Fatalf("misaligned quota rows or unexpected inline key: %q", rest)
 	}
 	for _, tc := range []struct {
 		mouse tea.MouseMotionMsg
 		want  string
 	}{
-		{tea.MouseMotionMsg{X: 12, Y: 5}, "Last seen 1h 30m ago"},
+		{tea.MouseMotionMsg{X: 11, Y: 5}, "Last seen 1h 30m ago"},
 		{tea.MouseMotionMsg{X: 0, Y: 7}, "Last seen 0s ago"},
 		{tea.MouseMotionMsg{X: 0, Y: 9}, "Last seen unavailable"},
 		{tea.MouseMotionMsg{X: 15, Y: 5}, "no sessions"},
@@ -238,8 +238,8 @@ func TestQuotaHover(t *testing.T) {
 	}
 	m.sources[0].rows[0].Observed = m.now
 	fresh := render()
-	if fresh[10] != "" || strings.Join(fresh[11:m.height-1], "\n") != strings.Join(rest[11:m.height-1], "\n") {
-		t.Fatalf("hiding the key moved the dashboard sections: %q", fresh)
+	if fresh[5] != "Claude/GPT      80% / —      —" || strings.Join(fresh[10:m.height-1], "\n") != strings.Join(rest[10:m.height-1], "\n") {
+		t.Fatalf("clearing freshness clock moved the dashboard sections: %q", fresh)
 	}
 }
 
@@ -520,7 +520,7 @@ func TestHeaderVersionResponsive(t *testing.T) {
 		t.Fatalf("expected right-aligned brand+version on wide header, got %q (w=%d)", wideHeader, ansi.StringWidth(wideHeader))
 	}
 
-	m.width = 50
+	m.width = 54
 	medHeader := strings.Split(ansi.Strip(m.render(false)), "\n")[0]
 	if !strings.HasSuffix(medHeader, "AGENTDASH ") || strings.Contains(medHeader, "v0.5.0") || ansi.StringWidth(medHeader) != m.width {
 		t.Fatalf("expected brand without version on medium header, got %q (w=%d)", medHeader, ansi.StringWidth(medHeader))
@@ -587,13 +587,13 @@ func TestStatusBarPulseSyncScrollAndSpoolError(t *testing.T) {
 	}
 
 	got := bar()
-	if !strings.Contains(got, "1 running | synced 12s ago") || !strings.Contains(got, "? help") {
+	if !strings.Contains(got, "\uead3 1 running | \uf46a 12s") || !strings.Contains(got, "? help") {
 		t.Fatalf("expected running + synced status bar, got %q", got)
 	}
 
 	m.sources[0].busy = true
 	got = bar()
-	if !strings.Contains(got, "1 running | refreshing…") {
+	if !strings.Contains(got, "\uead3 1 running | \uf46a refreshing…") {
 		t.Fatalf("expected refreshing status bar, got %q", got)
 	}
 	m.sources[0].busy = false

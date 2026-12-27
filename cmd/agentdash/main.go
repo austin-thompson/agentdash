@@ -105,6 +105,7 @@ func run() error {
 	bell := flag.Bool("bell", false, "ring on waiting or errors")
 	once := flag.Bool("once", false, "print current meters and exit")
 	demo := flag.Bool("demo", false, "show synthetic quota readings; r toggles freshness")
+	plainIcons := flag.Bool("plain-icons", plainIconsDefault(), "use plain Unicode instead of Nerd Font icons")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if flag.NArg() != 0 {
@@ -127,6 +128,7 @@ func run() error {
 		model = tui.New(path, dir, *verbose, *bell)
 	}
 	model.SetVersion(buildVersion())
+	model.SetPlainIcons(*plainIcons)
 	if *once {
 		out, ok := model.Once()
 		fmt.Println(out)
@@ -141,6 +143,10 @@ func run() error {
 	_, err = tea.NewProgram(model).Run()
 	return err
 }
+func plainIconsDefault() bool {
+	return os.Getenv("AGENTDASH_PLAIN_ICONS") == "1"
+}
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)

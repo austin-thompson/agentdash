@@ -44,7 +44,9 @@ Illustrative output. Early development. No hosted service or dashboard account r
 
 ## Getting started
 
-Use Go 1.26 or newer. From the repository root in Git Bash on Windows or Bash on macOS and Linux, build and check the local executable. Go may download modules on the first build.
+Use Go 1.26 or newer and a [Nerd Font](https://www.nerdfonts.com/font-downloads) in your terminal for interactive icons (recommended: [CaskaydiaMono Nerd Font](https://github.com/ryanoasis/nerd-fonts/releases/latest/download/CascadiaMono.zip), or `CaskaydiaMono Nerd Font Mono` if glyphs clip). If you prefer not to install a Nerd Font, pass `--plain-icons` or set `AGENTDASH_PLAIN_ICONS=1`.
+
+From the repository root in Git Bash on Windows or Bash on macOS and Linux, build and check the local executable. Go may download modules on the first build.
 
 ```bash
 CGO_ENABLED=0 go build -o agentdash.exe ./cmd/agentdash
@@ -66,7 +68,8 @@ Meters work independently of hooks. [Connect the activity feed](docs/hooks.md) t
 - **h**/**l** (or **←**/**→**, **1**–**3**) switch between the **Overview**, **Activity (N)**, and **Usage** tabs. **u** jumps directly between **Overview** and **Usage**. **?** toggles the full keybinding help drawer (`Esc` closes it). When an agent enters `WAITING` or `ERROR` while you are on another tab, `Overview•` highlights in the header and a colored status pill appears in the bottom status bar. When idle, the status bar shows session pulse, poll sync freshness, active modes, and scroll position (`Esc live`).
 - On wider panes (88+ columns), **Overview** automatically splits into a two-column layout (`QUOTA` and `LOCAL TOKENS` on the left, `SESSIONS` and `ACTIVITY` on the right). Narrower panes stack vertically.
 - Use mouse wheel or **↑**/**↓** (**k**/**j**) to scroll `ACTIVITY` (or `SESSIONS` when overflowed—press **Tab** or hover over `SESSIONS` to target it) while `QUOTA`, `LOCAL TOKENS (5h)`, and the footer stay pinned. Press **Esc** to jump back to the live top. Mouse wheel and **↑**/**↓** also scroll the **Activity** and **Usage** tabs.
-- `agentdash --once` prints plain meters and returns nonzero on incomplete polls. `agentdash --version` prints the build version. `agentdash doctor` shows local paths. Redact these before sharing.
+- `agentdash --plain-icons` (or `AGENTDASH_PLAIN_ICONS=1`) disables Nerd Font icons and uses plain Unicode labels, block meters, and `•`/`••`/`•••` freshness dots. Pass `--plain-icons=false` to override the environment variable.
+- `agentdash --once` prints plain meters (always plain Unicode, without Nerd Font glyphs) and returns nonzero on incomplete polls. `agentdash --version` prints the build version. `agentdash doctor` shows local paths. Redact these before sharing.
 - `agentdash --demo` shows synthetic quota readings with all three freshness tiers. Press **r** to toggle between fresh and stale readings and hover over a provider to inspect its age. Use `--demo --once` for a plain-text preview. Demo mode does not poll providers or read the event spool.
 - `agentdash --clear` truncates the shared local spool for all viewers and exits. Open viewers keep their in-memory state.
 
@@ -94,7 +97,7 @@ The starter [examples/gh-dash/config.yml](examples/gh-dash/config.yml) enables c
 
 Antigravity uses the signed-in `agy usage --json` command. Quota rows are grouped under their source (`Google (Antigravity)`, `OpenAI (Codex)`). Percentages indicate remaining quota. Reset times are countdowns. A dash means unavailable. Low headroom (20% or less) is highlighted.
 
-Quota freshness uses **Last seen** across providers. The dots mark readings at least 10 minutes (•), 1 hour (••), or 6 hours (•••) old. The key appears when a dot is visible. Hover over a provider name or its dots in a terminal with mouse tracking to see the exact age or `Last seen unavailable` in the footer. Move away or press **Esc** to dismiss it. Gemini and Claude/GPT use the poll observation time. Codex uses the newest recognized local rate-limit snapshot across sessions. Remote activity may be missing.
+Quota freshness uses **Last seen** across providers. In the interactive Nerd Font view, stale readings show a color-coded clock icon (**dim** 10m+, **amber** 1h+, **red** 6h+); hover over a provider name or clock in a terminal with mouse tracking to see the exact age or `Last seen unavailable` in the footer, and hover over a session's `St` status icon to see its full status label (`WAITING`, `RUNNING`, `ERROR`, `DONE`, `IDLE`). Press **?** to view the icon legend alongside keybindings. In `--once` and `--plain-icons` mode, freshness uses dots (`•` 10m+, `••` 1h+, `•••` 6h+) with an inline key. Move away or press **Esc** to dismiss hover text. Gemini and Claude/GPT use the poll observation time. Codex uses the newest recognized local rate-limit snapshot across sessions. Remote activity may be missing.
 
 Local token estimates cover the last five hours. Codex uses token events under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) and attributes them to the observed turn model. Repeated cumulative counts within a file are skipped. Antigravity CLI uses completed model steps in local conversation transcripts and counts cache reads as part of input. The usage view shows input, output, cached input (with cache hit %), and reasoning output where the records provide them. Recognized models also display rough API-equivalent USD estimates (`~$X.XX`, or `~$X.XX+` when unmapped models are omitted) using built-in per-token rates that account for cached input, along with inline cache hit percentages on wider panes; unmapped models show `—`. Forks, missing records, and copied logs can distort the estimates. These totals do not predict subscription caps.
 

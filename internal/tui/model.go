@@ -54,10 +54,22 @@ type Model struct {
 	hovering                        bool
 	demo, demoFresh                 bool
 	version                         string
+	plainIcons                      bool
 }
 
 func (m *Model) SetVersion(v string) {
 	m.version = v
+}
+
+func (m *Model) SetPlainIcons(v bool) {
+	m.plainIcons = v
+}
+
+func (m *Model) icons(plain bool) iconSet {
+	if plain || m.plainIcons {
+		return plainIcons
+	}
+	return nerdIcons
 }
 
 func New(path, dir string, verbose, bell bool) *Model {
