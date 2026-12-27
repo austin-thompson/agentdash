@@ -2,6 +2,11 @@
 
 A terminal dashboard for keeping an eye on AI agents in a 40–50 column split. See remaining quota, spot permission requests and follow local tool activity without leaving the terminal.
 
+![agentdash interactive dashboard](docs/screenshot.png)
+
+<details>
+<summary>Plain-text preview (<code>--plain-icons</code>)</summary>
+
 ```text
  Overview | Activity (2) | Usage        AGENTDASH v0.6.0
 ────────────────────────────────────────────────────────
@@ -39,6 +44,8 @@ Time      Agent  Event
 19:04:06  agy    web · Shell command ×2
  WAITING  codex · api · Shell          d ack |  ? help
 ```
+
+</details>
 
 Illustrative output. Early development. No hosted service or dashboard account required.
 
