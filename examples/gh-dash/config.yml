@@ -1,0 +1,91 @@
+# Compact split-pane configuration for gh-dash (https://github.com/dlvhdr/gh-dash)
+# Copy to ~/.config/gh-dash/config.yml
+
+smartFilteringAtLaunch: false
+
+defaults:
+  view: prs
+  refetchIntervalMinutes: 5
+  prsLimit: 20
+  issuesLimit: 20
+  notificationsLimit: 20
+  preview:
+    open: false # press 'p' to toggle preview when needed
+    width: 0.45
+    height: 0.6
+    position: auto
+  layout:
+    prs:
+      updatedAt:
+        width: 5
+      createdAt:
+        width: 5
+      repo:
+        width: 16
+      author:
+        width: 12
+      authorIcon:
+        hidden: true
+      labels:
+        hidden: true
+      assignees:
+        hidden: true
+      base:
+        hidden: true
+      lines:
+        width: 12
+      linkedIssues:
+        width: 3
+      conflicts:
+        width: 3
+      commits:
+        hidden: true
+    issues:
+      updatedAt:
+        width: 5
+      createdAt:
+        width: 5
+      repo:
+        width: 16
+      creator:
+        width: 10
+      creatorIcon:
+        hidden: true
+      assignees:
+        hidden: true
+      comments:
+        width: 5
+      reactions:
+        width: 6
+      linkedPrs:
+        width: 3
+
+theme:
+  ui:
+    sectionsShowCount: true
+    table:
+      showSeparator: true
+      compact: true
+
+prSections:
+  - title: Open PRs
+    filters: is:open author:@me
+  - title: Needs Review
+    filters: is:open review-requested:@me
+  - title: Recently Merged
+    filters: is:merged author:@me sort:updated-desc
+    limit: 10
+
+issuesSections:
+  - title: Open Issues
+    filters: is:open involves:@me
+
+notificationsSections:
+  - title: All
+    filters: ""
+  - title: Participating
+    filters: reason:participating
+  - title: Mentioned
+    filters: reason:mention
+  - title: Review Requested
+    filters: reason:review-requested

@@ -12,8 +12,12 @@ import (
 
 var unsafe = regexp.MustCompile("[[:cntrl:]\\p{Cf}\\p{Zl}\\p{Zp}\\x{0080}-\\x{009f}]")
 
+func StripControl(s string) string {
+	return unsafe.ReplaceAllString(s, "")
+}
+
 func Safe(s string) string {
-	r := []rune(unsafe.ReplaceAllString(s, ""))
+	r := []rune(StripControl(s))
 	if len(r) > 80 {
 		r = r[:80]
 	}

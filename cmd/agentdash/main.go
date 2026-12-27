@@ -12,7 +12,44 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
+	"strings"
 )
+
+var version = ""
+
+func buildVersion() string {
+	if v := strings.TrimSpace(version); v != "" {
+		return v
+	}
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "dev"
+	}
+	if v := strings.TrimSpace(info.Main.Version); v != "" && v != "(devel)" && !strings.Contains(v, "-0.") {
+		return v
+	}
+	var rev string
+	var dirty bool
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if len(rev) > 7 {
+		rev = rev[:7]
+	}
+	if rev != "" {
+		if dirty {
+			return rev + "*"
+		}
+		return rev
+	}
+	return "dev"
+}
 
 func emit(path string, args []string) error {
 	fs := flag.NewFlagSet("emit", flag.ContinueOnError)
@@ -68,9 +105,14 @@ func run() error {
 	bell := flag.Bool("bell", false, "ring on waiting or errors")
 	once := flag.Bool("once", false, "print current meters and exit")
 	demo := flag.Bool("demo", false, "show synthetic quota readings; r toggles freshness")
+	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return fmt.Errorf("unknown command")
+	}
+	if *showVersion {
+		fmt.Println("agentdash", buildVersion())
+		return nil
 	}
 	if *clearFile && *demo {
 		return fmt.Errorf("--demo cannot be combined with --clear")
@@ -84,6 +126,7 @@ func run() error {
 	} else {
 		model = tui.New(path, dir, *verbose, *bell)
 	}
+	model.SetVersion(buildVersion())
 	if *once {
 		out, ok := model.Once()
 		fmt.Println(out)

@@ -55,11 +55,32 @@ Meters work independently of hooks. [Connect the activity feed](docs/hooks.md) t
 - `agentdash --verbose` includes reads, model invocations and tool completions. Toggle with **v**. All events update session state.
 - `agentdash --bell` rings on entry to waiting or error. Toggle with **b** and acknowledge the newest alert with **d**.
 - **r** requests a refresh. **q** exits. Polls run independently about every 50 seconds with a 20-second timeout.
-- **u** switches between sessions and five-hour token usage by model.
-- Use mouse wheel or **↑**/**↓** (**k**/**j**) to scroll `ACTIVITY` (or `SESSIONS` when overflowed—press **Tab** or hover over `SESSIONS` to target it) while `QUOTA`, `LOCAL TOKENS (5h)`, and the footer stay pinned. Press **Esc** to jump back to the live top. Mouse wheel and **↑**/**↓** also scroll the usage view.
-- `agentdash --once` prints plain meters and returns nonzero on incomplete polls. `agentdash doctor` shows local paths. Redact these before sharing.
+- **h**/**l** (or **←**/**→**, **1**–**3**) switch between the **Overview**, **Activity**, and **Usage** tabs. **u** jumps directly between **Overview** and **Usage**. **?** toggles the full keybinding help drawer (`Esc` closes it). When an agent enters `WAITING` or `ERROR` while you are on another tab, `Overview•` highlights in the header.
+- On wider panes (88+ columns), **Overview** automatically splits into a two-column layout (`QUOTA` and `LOCAL TOKENS` on the left, `SESSIONS` and `ACTIVITY` on the right). Narrower panes stack vertically.
+- Use mouse wheel or **↑**/**↓** (**k**/**j**) to scroll `ACTIVITY` (or `SESSIONS` when overflowed—press **Tab** or hover over `SESSIONS` to target it) while `QUOTA`, `LOCAL TOKENS (5h)`, and the footer stay pinned. Press **Esc** to jump back to the live top. Mouse wheel and **↑**/**↓** also scroll the **Activity** and **Usage** tabs.
+- `agentdash --once` prints plain meters and returns nonzero on incomplete polls. `agentdash --version` prints the build version. `agentdash doctor` shows local paths. Redact these before sharing.
 - `agentdash --demo` shows synthetic quota readings with all three freshness tiers. Press **r** to toggle between fresh and stale readings and hover over a provider to inspect its age. Use `--demo --once` for a plain-text preview. Demo mode does not poll providers or read the event spool.
 - `agentdash --clear` truncates the shared local spool for all viewers and exits. Open viewers keep their in-memory state.
+
+### Companion tool: `gh-dash`
+
+For a native split-pane GitHub view (open PRs, review requests, issues, and notifications) alongside `agentdash`, [`gh-dash`](https://github.com/dlvhdr/gh-dash) pairs well in an adjacent terminal pane and shares `h`/`l` tab navigation.
+
+<details>
+<summary>Install & compact split-pane config</summary>
+
+Requires the [GitHub CLI](https://cli.github.com/) (`gh`). From the `agentdash` repository root in Git Bash (Windows) or Bash (macOS/Linux):
+
+```bash
+gh extension install dlvhdr/gh-dash
+mkdir -p ~/.config/gh-dash
+cp examples/gh-dash/config.yml ~/.config/gh-dash/config.yml
+gh dash
+```
+
+The starter [examples/gh-dash/config.yml](examples/gh-dash/config.yml) enables compact rows, 5-minute auto-refresh, and hides the preview pane by default (`p` toggles preview, `s` switches PRs / Issues / Notifications).
+
+</details>
 
 ## Reading the display
 
