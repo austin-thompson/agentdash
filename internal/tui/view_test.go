@@ -152,11 +152,11 @@ func TestQuotaAndTokenSections(t *testing.T) {
 		}}
 	}
 	out := m.render(true)
-	want := "AGENTDASH\nQUOTA · remaining / reset\n                5h           Weekly\n" +
+	want := "AGENTDASH\nQUOTA · remaining / reset\n               5h           Weekly\n" +
 		"Gemini          98% / 4h31m  80% / 6d00h\n" +
-		"                ██████████   ████████░░\n" +
-		"Codex           77% / —      —\n" +
-		"                ████████░░\n\n" +
+		"               ██████████   ████████░░\n" +
+		"Codex           77% / —     —\n" +
+		"               ████████░░\n\n" +
 		"LOCAL TOKENS (5h)\nCodex        ~1.2M\nAntigravity  ~1.2M"
 	if out != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
@@ -246,7 +246,7 @@ func TestQuotaSplitColoring(t *testing.T) {
 
 		// Gemini: default label, amber 5h text+bar, default weekly text+bar.
 		gemText, gemBar := findRow("Gemini ")
-		if strings.Contains(gemText, "214mGemini") || !strings.Contains(gemText, "214m15% / 1h00m") || strings.Contains(gemText, "214m85%") {
+		if strings.Contains(gemText, "214mGemini") || !strings.Contains(gemText, "214m 15% / 1h00m") || strings.Contains(gemText, "214m 85%") {
 			t.Fatalf("unexpected Gemini text styling: %q", gemText)
 		}
 		if strings.Count(gemBar, "214m") != 1 {
@@ -255,7 +255,7 @@ func TestQuotaSplitColoring(t *testing.T) {
 
 		// Codex (25m): default provider+clock (no Faint 2m, no amber), amber due 5h text+bar, default weekly text+bar.
 		codexText, codexBar := findRow("Codex " + nerdIcons.clock)
-		if strings.Contains(codexText, "2m") || strings.Contains(codexText, "214mCodex") || !strings.Contains(codexText, "214m83% / due") || strings.Contains(codexText, "214m97%") {
+		if strings.Contains(codexText, "2m") || strings.Contains(codexText, "214mCodex") || !strings.Contains(codexText, "214m 83% / due") || strings.Contains(codexText, "214m 97%") {
 			t.Fatalf("unexpected Codex text styling: %q", codexText)
 		}
 		if strings.Count(codexBar, "214m") != 1 {
@@ -264,7 +264,7 @@ func TestQuotaSplitColoring(t *testing.T) {
 
 		// Claude/GPT (7h): red provider+clock, amber due 5h text+bar, default weekly text+bar.
 		claudeText, claudeBar := findRow("Claude/GPT " + nerdIcons.clock)
-		if !strings.Contains(claudeText, "91mClaude/GPT "+nerdIcons.clock) || !strings.Contains(claudeText, "214m83% / due") || strings.Contains(claudeText, "214m97%") || strings.Contains(claudeText, "91m97%") {
+		if !strings.Contains(claudeText, "91mClaude/GPT "+nerdIcons.clock) || !strings.Contains(claudeText, "214m 83% / due") || strings.Contains(claudeText, "214m 97%") || strings.Contains(claudeText, "91m 97%") {
 			t.Fatalf("unexpected Claude/GPT text styling: %q", claudeText)
 		}
 		if strings.Count(claudeBar, "214m") != 1 || strings.Contains(claudeBar, "91m") {
@@ -295,12 +295,64 @@ func TestQuotaSplitColoring(t *testing.T) {
 				}
 			}
 			if strings.HasPrefix(stripped, "Codex ") {
-				if !strings.Contains(l, "91mCodex ") || !strings.Contains(l, "91m90% / 1h00m") || !strings.Contains(lines[i+1], "91m") {
+				if !strings.Contains(l, "91mCodex ") || !strings.Contains(l, "91m 90% / 1h00m") || !strings.Contains(lines[i+1], "91m") {
 					t.Fatalf("expected partial error row+bar red: %q / %q", l, lines[i+1])
 				}
 			}
 		}
 	})
+}
+
+func TestQuotaColumnAlignment(t *testing.T) {
+	m := New("", "", false, false)
+	m.width = 96 // two-column mode with leftW=42
+	m.height = 24
+	now := m.now
+	m.sources[0].rows = []schema.Meter{
+		{
+			Source: "Google (Antigravity)", Label: "Gemini", Observed: now,
+			Windows: []schema.Window{
+				{Name: "5h", Value: 70, Reset: now.Add(2*time.Hour + 28*time.Minute)},
+				{Name: "weekly", Value: 5, Reset: now.Add(5*24*time.Hour + 17*time.Hour)},
+			},
+		},
+		{
+			Source: "OpenAI (Codex)", Label: "Codex", Observed: now,
+			Windows: []schema.Window{
+				{Name: "5h", Value: 100, Reset: now.Add(4*time.Hour + 59*time.Minute)},
+				{Name: "weekly", Value: 97, Reset: now.Add(6*24*time.Hour + 15*time.Hour)},
+			},
+		},
+	}
+	out := ansi.Strip(m.render(false))
+	// 3/2/1-digit percentages all align their '%' and '/' vertically, with 2-space gap and 12-char bars.
+	fullBar12 := nerdIcons.barFullL + strings.Repeat(nerdIcons.barFullM, 10) + nerdIcons.barFullR
+	wantGemini := "  Gemini         70% / 2h28m    5% / 5d17h"
+	wantCodex := "  Codex         100% / 4h59m   97% / 6d15h"
+	wantBar := "                " + fullBar12 + "  " + fullBar12
+	for _, want := range []string{wantGemini, wantCodex, wantBar} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing aligned row %q in:\n%s", want, out)
+		}
+	}
+	// Confirm '/' slashes line up at identical column offsets across 3-, 2-, and 1-digit rows.
+	var slashPos [][]int
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "  Gemini ") || strings.HasPrefix(line, "  Codex ") {
+			left := strings.Split(line, "│")[0]
+			first := strings.Index(left, "/")
+			second := strings.LastIndex(left, "/")
+			slashPos = append(slashPos, []int{first, second})
+		}
+	}
+	if len(slashPos) != 2 || slashPos[0][0] != slashPos[1][0] || slashPos[0][1] != slashPos[1][1] {
+		t.Fatalf("expected '/' aligned across rows, got positions %v", slashPos)
+	}
+	for i, line := range strings.Split(m.render(false), "\n") {
+		if w := lipgloss.Width(line); w > m.width {
+			t.Fatalf("line %d exceeds width %d (%d): %q", i, m.width, w, ansi.Strip(line))
+		}
+	}
 }
 
 func TestQuotaHover(t *testing.T) {
@@ -314,7 +366,7 @@ func TestQuotaHover(t *testing.T) {
 	m.sources[1].rows = []schema.Meter{{Label: "Codex", Status: "missing"}}
 	render := func() []string { return strings.Split(ansi.Strip(m.render(false)), "\n") }
 	rest := render()
-	if rest[5] != "Claude/GPT \uf43a    80% / —      —" || rest[7] != "Gemini          98% / —      —" ||
+	if rest[5] != "Claude/GPT \uf43a    80% / —     —" || rest[7] != "Gemini          98% / —     —" ||
 		strings.Contains(strings.Join(rest, "\n"), "Last seen  • 10m+") {
 		t.Fatalf("misaligned quota rows or unexpected inline key: %q", rest)
 	}
@@ -341,7 +393,7 @@ func TestQuotaHover(t *testing.T) {
 	}
 	m.sources[0].rows[0].Observed = m.now
 	fresh := render()
-	if fresh[5] != "Claude/GPT      80% / —      —" || strings.Join(fresh[10:m.height-1], "\n") != strings.Join(rest[10:m.height-1], "\n") {
+	if fresh[5] != "Claude/GPT      80% / —     —" || strings.Join(fresh[10:m.height-1], "\n") != strings.Join(rest[10:m.height-1], "\n") {
 		t.Fatalf("clearing freshness clock moved the dashboard sections: %q", fresh)
 	}
 }
