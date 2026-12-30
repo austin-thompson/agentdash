@@ -37,3 +37,24 @@ func TestStatus(t *testing.T) {
 		check("Incomplete hooks")
 	}
 }
+
+func TestConcurrentEdit(t *testing.T) {
+	p := Providers(t.TempDir(), "")[0]
+	for _, initial := range []string{"", "{}"} {
+		if initial != "" {
+			if err := os.WriteFile(p.Path, []byte(initial), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		change, err := p.Plan(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p.Path, []byte("changed"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if change.Apply() == nil {
+			t.Fatal("overwrote concurrent edit")
+		}
+	}
+}
