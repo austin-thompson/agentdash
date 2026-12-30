@@ -200,6 +200,109 @@ func TestQuotaFreshness(t *testing.T) {
 	}
 }
 
+func TestQuotaSplitColoring(t *testing.T) {
+	now := time.Now()
+	t.Run("provider freshness split from window health", func(t *testing.T) {
+		m := New("", "", false, false)
+		m.now = now
+		m.width = 48
+		m.height = 24
+		m.sources[0].rows = []schema.Meter{
+			{
+				// Fresh provider, low 5h (<=20%), healthy weekly.
+				Label: "Gemini", Status: "warn", Observed: now.Add(-2 * time.Minute),
+				Windows: []schema.Window{
+					{Name: "5h", Value: 15, Reset: now.Add(time.Hour)},
+					{Name: "weekly", Value: 85, Reset: now.Add(5 * 24 * time.Hour)},
+				},
+			},
+			{
+				// Tier 1 snapshot (25m): default full-weight provider+clock, due 5h amber, healthy weekly default.
+				Label: "Codex", Mode: "snapshot", Status: "ok", Observed: now.Add(-25 * time.Minute),
+				Windows: []schema.Window{
+					{Name: "5h", Value: 83, Reset: now.Add(-5 * time.Minute)},
+					{Name: "weekly", Value: 97, Reset: now.Add(6 * 24 * time.Hour)},
+				},
+			},
+			{
+				// Tier 3 snapshot (7h): red provider+clock, due 5h amber, healthy weekly default.
+				Label: "Claude/GPT", Mode: "snapshot", Status: "ok", Observed: now.Add(-7 * time.Hour),
+				Windows: []schema.Window{
+					{Name: "5h", Value: 83, Reset: now.Add(-5 * time.Minute)},
+					{Name: "weekly", Value: 97, Reset: now.Add(6 * 24 * time.Hour)},
+				},
+			},
+		}
+		lines := strings.Split(m.render(false), "\n")
+		findRow := func(prefix string) (string, string) {
+			for i, l := range lines {
+				if strings.HasPrefix(ansi.Strip(l), prefix) {
+					return l, lines[i+1]
+				}
+			}
+			t.Fatalf("missing row %q in:\n%s", prefix, ansi.Strip(strings.Join(lines, "\n")))
+			return "", ""
+		}
+
+		// Gemini: default label, amber 5h text+bar, default weekly text+bar.
+		gemText, gemBar := findRow("Gemini ")
+		if strings.Contains(gemText, "214mGemini") || !strings.Contains(gemText, "214m15% / 1h00m") || strings.Contains(gemText, "214m85%") {
+			t.Fatalf("unexpected Gemini text styling: %q", gemText)
+		}
+		if strings.Count(gemBar, "214m") != 1 {
+			t.Fatalf("expected only 5h bar amber on Gemini, got: %q", gemBar)
+		}
+
+		// Codex (25m): default provider+clock (no Faint 2m, no amber), amber due 5h text+bar, default weekly text+bar.
+		codexText, codexBar := findRow("Codex " + nerdIcons.clock)
+		if strings.Contains(codexText, "2m") || strings.Contains(codexText, "214mCodex") || !strings.Contains(codexText, "214m83% / due") || strings.Contains(codexText, "214m97%") {
+			t.Fatalf("unexpected Codex text styling: %q", codexText)
+		}
+		if strings.Count(codexBar, "214m") != 1 {
+			t.Fatalf("expected only 5h bar amber on Codex, got: %q", codexBar)
+		}
+
+		// Claude/GPT (7h): red provider+clock, amber due 5h text+bar, default weekly text+bar.
+		claudeText, claudeBar := findRow("Claude/GPT " + nerdIcons.clock)
+		if !strings.Contains(claudeText, "91mClaude/GPT "+nerdIcons.clock) || !strings.Contains(claudeText, "214m83% / due") || strings.Contains(claudeText, "214m97%") || strings.Contains(claudeText, "91m97%") {
+			t.Fatalf("unexpected Claude/GPT text styling: %q", claudeText)
+		}
+		if strings.Count(claudeBar, "214m") != 1 || strings.Contains(claudeBar, "91m") {
+			t.Fatalf("expected only 5h bar amber on Claude/GPT, got: %q", claudeBar)
+		}
+	})
+
+	t.Run("poll failure dims and partial error reds entire row", func(t *testing.T) {
+		m := New("", "", false, false)
+		m.now = now
+		m.width = 48
+		m.height = 24
+		m.sources[0].failed = true
+		m.sources[0].rows = []schema.Meter{{
+			Label: "Gemini", Status: "warn", Observed: now.Add(-7 * time.Hour),
+			Windows: []schema.Window{{Name: "5h", Value: 10, Reset: now.Add(-time.Minute)}},
+		}}
+		m.sources[1].rows = []schema.Meter{{
+			Label: "Codex", Status: "error", Observed: now,
+			Windows: []schema.Window{{Name: "5h", Value: 90, Reset: now.Add(time.Hour)}},
+		}}
+		lines := strings.Split(m.render(false), "\n")
+		for i, l := range lines {
+			stripped := ansi.Strip(l)
+			if strings.HasPrefix(stripped, "Gemini ") {
+				if strings.Contains(l, "214m") || strings.Contains(l, "91m") || !strings.Contains(l, "2mGemini ") || !strings.Contains(lines[i+1], "2m") {
+					t.Fatalf("expected failed poll row+bar dimmed: %q / %q", l, lines[i+1])
+				}
+			}
+			if strings.HasPrefix(stripped, "Codex ") {
+				if !strings.Contains(l, "91mCodex ") || !strings.Contains(l, "91m90% / 1h00m") || !strings.Contains(lines[i+1], "91m") {
+					t.Fatalf("expected partial error row+bar red: %q / %q", l, lines[i+1])
+				}
+			}
+		}
+	})
+}
+
 func TestQuotaHover(t *testing.T) {
 	m := New("", "", false, false)
 	m.width = 40

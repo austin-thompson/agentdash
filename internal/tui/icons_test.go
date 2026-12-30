@@ -57,7 +57,8 @@ func TestNerdFontIconsAndStatusHover(t *testing.T) {
 		t.Fatalf("unexpected inline Last seen key in nerd-font mode:\n%s", plain)
 	}
 
-	// Verify distinct freshness clock styles across tiers (dim, amber, red).
+	// Verify provider-column freshness styling across tiers (default 10m+, amber 1h+, red 6h+)
+	// with the clock icon rendered uniformly inside the provider span (never Faint/split).
 	rawLines := strings.Split(raw, "\n")
 	var clockLines []string
 	for _, l := range rawLines {
@@ -68,8 +69,11 @@ func TestNerdFontIconsAndStatusHover(t *testing.T) {
 	if len(clockLines) != 3 {
 		t.Fatalf("expected 3 freshness clock lines, got %d", len(clockLines))
 	}
-	if !strings.Contains(clockLines[0], "2m"+nerdIcons.clock) || !strings.Contains(clockLines[1], "214m"+nerdIcons.clock) || !strings.Contains(clockLines[2], "91m"+nerdIcons.clock) {
-		t.Fatalf("expected dim (2m), amber (214m), and red (91m) clock styling:\n%q\n%q\n%q", clockLines[0], clockLines[1], clockLines[2])
+	if !strings.HasPrefix(clockLines[0], "Gemini "+nerdIcons.clock) {
+		t.Fatalf("expected unstyled full-weight default styling for tier 1 provider+clock:\n%q", clockLines[0])
+	}
+	if !strings.Contains(clockLines[1], "214mClaude/GPT "+nerdIcons.clock) || !strings.Contains(clockLines[2], "91mCodex "+nerdIcons.clock) {
+		t.Fatalf("expected amber (214m) tier 2 and red (91m) tier 3 provider+clock styling:\n%q\n%q", clockLines[1], clockLines[2])
 	}
 
 	// Hover over the first session's St icon in two-column mode.
