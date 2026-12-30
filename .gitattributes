@@ -1,0 +1,3 @@
+# Keep module files LF so `go mod tidy -diff` matches on Windows checkouts.
+go.mod text eol=lf
+go.sum text eol=lf
