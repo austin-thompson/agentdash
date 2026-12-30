@@ -8,7 +8,7 @@ A terminal dashboard for keeping an eye on AI agents in a 40–50 column split. 
 <summary>Plain-text preview (<code>--plain-icons</code>)</summary>
 
 ```text
- Overview | Activity (2) | Usage        AGENTDASH v0.7.0
+ Overview | Activity (2) | Usage        AGENTDASH v0.7.1
 ────────────────────────────────────────────────────────
 QUOTA · remaining / reset
 Provider        5h           Weekly
@@ -56,11 +56,11 @@ Use Go 1.26 or newer and a [Nerd Font](https://www.nerdfonts.com/font-downloads)
 From the repository root in Git Bash on Windows or Bash on macOS and Linux, build and check the local executable. Go may download modules on the first build.
 
 ```bash
-CGO_ENABLED=0 go build -o agentdash.exe ./cmd/agentdash
-./agentdash.exe --once
+CGO_ENABLED=0 go build -trimpath -o bin/agentdash.exe ./cmd/agentdash
+./bin/agentdash.exe --once
 ```
 
-Expect a plain-text quota summary. Unavailable providers can produce poll-failure rows. An incomplete poll exits with status 1. Run `./agentdash.exe` for the interactive dashboard and press **q** to exit. On macOS and Linux you can name the binary `agentdash`.
+Expect a plain-text quota summary. Unavailable providers can produce poll-failure rows. An incomplete poll exits with status 1. Run `./bin/agentdash.exe` for the interactive dashboard and press **q** to exit. On macOS and Linux you can name the binary `bin/agentdash`.
 
 To install on your Go binary path, run `CGO_ENABLED=0 go install ./cmd/agentdash`. Add the directory reported by `go env GOBIN` to PATH, or the `bin` directory under `go env GOPATH` if GOBIN is empty. For terminal input problems under MinTTY, try Git Bash inside Windows Terminal.
 
