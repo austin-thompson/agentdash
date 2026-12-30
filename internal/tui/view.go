@@ -50,11 +50,24 @@ func compactCount(n int) string {
 	return fmt.Sprintf("%d", n)
 }
 
-func quotaRowWide(label, fiveHour, weekly string, wide bool) string {
+type quotaCell struct {
+	text, tone string
+}
+
+type quotaRow struct {
+	label, fiveHour, weekly quotaCell
+}
+
+func quotaColumnWidths(wide bool) (int, int) {
 	if wide {
-		return strings.TrimRight(fmt.Sprintf("%-17s %-14s %s", label, fiveHour, weekly), " ")
+		return 17, 14
 	}
-	return strings.TrimRight(fmt.Sprintf("%-15s %-12s %s", label, fiveHour, weekly), " ")
+	return 15, 12
+}
+
+func quotaRowWide(label, fiveHour, weekly string, wide bool) string {
+	lw, fw := quotaColumnWidths(wide)
+	return strings.TrimRight(fmt.Sprintf("%-*s %-*s %s", lw, label, fw, fiveHour, weekly), " ")
 }
 
 func quotaFreshnessTier(observed, now time.Time) int {
@@ -129,24 +142,88 @@ func quotaBar(pct float64, width int, ic iconSet) string {
 	return b.String()
 }
 
-func quotaBarLineWidth(r schema.Meter, wide bool, ic iconSet) (string, bool) {
-	if r.Usage != nil || r.Status == "missing" || len(r.Windows) == 0 {
-		return "", false
+func quotaFreshnessTone(tier int) string {
+	switch tier {
+	case 2:
+		return "stale"
+	case 3:
+		return "ERROR"
+	default:
+		return ""
 	}
+}
+
+func quotaWindowTone(value float64, reset string) string {
+	if reset == "due" {
+		return "stale"
+	}
+	if value <= 20 {
+		return "warn"
+	}
+	return ""
+}
+
+func quotaMeterRows(r schema.Meter, now time.Time, wide bool, ic iconSet, failed bool) (quotaRow, quotaRow, bool) {
+	label := meterDisplayLabel(r, now, ic)
+	if r.Status == "missing" {
+		return quotaRow{
+			label:    quotaCell{text: label, tone: "dim"},
+			fiveHour: quotaCell{text: "no snapshot", tone: "dim"},
+		}, quotaRow{}, false
+	}
+	if r.Status == "error" && len(r.Windows) == 0 {
+		tone := "ERROR"
+		if failed {
+			tone = "dim"
+		}
+		return quotaRow{
+			label:    quotaCell{text: label, tone: tone},
+			fiveHour: quotaCell{text: "incomplete data", tone: tone},
+		}, quotaRow{}, false
+	}
+
 	barWidth := 10
 	if wide {
 		barWidth = 12
 	}
-	bars := map[string]string{"5h": "", "weekly": ""}
+	textRow := quotaRow{
+		label:    quotaCell{text: label, tone: quotaFreshnessTone(quotaFreshnessTier(r.Observed, now))},
+		fiveHour: quotaCell{text: "—"},
+		weekly:   quotaCell{text: "—"},
+	}
+	var barRow quotaRow
 	for _, w := range r.Windows {
-		if w.Name == "5h" || w.Name == "weekly" {
-			bars[w.Name] = quotaBar(w.Value, barWidth, ic)
+		reset := "—"
+		if !w.Reset.IsZero() {
+			reset = duration(w.Reset.Sub(now))
+		}
+		tone := quotaWindowTone(w.Value, reset)
+		cell := quotaCell{text: fmt.Sprintf("%.0f%% / %s", w.Value, reset), tone: tone}
+		bar := quotaCell{text: quotaBar(w.Value, barWidth, ic), tone: tone}
+		switch w.Name {
+		case "5h":
+			textRow.fiveHour, barRow.fiveHour = cell, bar
+		case "weekly":
+			textRow.weekly, barRow.weekly = cell, bar
 		}
 	}
-	if bars["5h"] == "" && bars["weekly"] == "" {
-		return "", false
+	hasBar := barRow.fiveHour.text != "" || barRow.weekly.text != ""
+
+	override := ""
+	if r.Status == "error" {
+		override = "ERROR"
 	}
-	return quotaRowWide("", bars["5h"], bars["weekly"], wide), true
+	if failed {
+		override = "dim"
+	}
+	if override != "" {
+		textRow.label.tone = override
+		textRow.fiveHour.tone = override
+		textRow.weekly.tone = override
+		barRow.fiveHour.tone = override
+		barRow.weekly.tone = override
+	}
+	return textRow, barRow, hasBar
 }
 
 func usageMeterLine(r schema.Meter, width int) (string, string) {
@@ -198,40 +275,11 @@ func meterDisplayLabel(r schema.Meter, now time.Time, ic iconSet) string {
 }
 
 func meterLine(r schema.Meter, now time.Time) (string, string) {
-	return meterLineWidth(r, now, false, plainIcons)
-}
-
-func meterLineWidth(r schema.Meter, now time.Time, wide bool, ic iconSet) (string, string) {
 	if r.Usage != nil {
 		return usageMeterLine(r, 0)
 	}
-	tier := quotaFreshnessTier(r.Observed, now)
-	label := meterDisplayLabel(r, now, ic)
-	if r.Status == "missing" {
-		return quotaRowWide(label, "no snapshot", "", wide), "dim"
-	}
-	if r.Status == "error" && len(r.Windows) == 0 {
-		return quotaRowWide(label, "incomplete data", "", wide), "ERROR"
-	}
-	cells := map[string]string{"5h": "—", "weekly": "—"}
-	tone := r.Status
-	for _, w := range r.Windows {
-		reset := "—"
-		if !w.Reset.IsZero() {
-			reset = duration(w.Reset.Sub(now))
-			if reset == "due" {
-				tone = "stale"
-			}
-		}
-		cells[w.Name] = fmt.Sprintf("%.0f%% / %s", w.Value, reset)
-	}
-	if r.Mode == "snapshot" && tier > 0 {
-		tone = "stale"
-	}
-	if r.Status == "error" {
-		tone = "ERROR"
-	}
-	return quotaRowWide(label, cells["5h"], cells["weekly"], wide), tone
+	row, _, _ := quotaMeterRows(r, now, false, plainIcons, false)
+	return quotaRowWide(row.label.text, row.fiveHour.text, row.weekly.text, false), row.label.tone
 }
 
 func toneStyle(tone string) lipgloss.Style {
@@ -263,28 +311,46 @@ func styleLine(tone, s string, width int, plain bool) string {
 	return toneStyle(tone).Render(s)
 }
 
-func freshnessClockStyle(tier int) lipgloss.Style {
-	switch tier {
-	case 1:
-		return lipgloss.NewStyle().Faint(true)
-	case 2:
-		return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214"))
-	default:
-		return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9"))
+func padQuotaCell(s string, width int) string {
+	if pad := width - ansi.StringWidth(s); pad > 0 {
+		return s + strings.Repeat(" ", pad)
 	}
+	return s
 }
 
-func styleQuotaLine(tone, s string, width int, plain bool, ic iconSet, tier int) string {
-	if plain || !ic.nerd || tier == 0 {
-		return styleLine(tone, s, width, plain)
+func renderQuotaCell(cell quotaCell, minWidth int, sep bool) string {
+	text := hooks.StripControl(cell.text)
+	if minWidth > 0 {
+		text = padQuotaCell(text, minWidth)
 	}
-	s = ansi.Truncate(hooks.StripControl(s), max(1, width), "…")
-	idx := strings.Index(s, ic.clock)
-	if idx < 0 {
-		return toneStyle(tone).Render(s)
+	if sep {
+		text += " "
 	}
-	base := toneStyle(tone)
-	return base.Render(s[:idx]) + freshnessClockStyle(tier).Render(ic.clock) + base.Render(s[idx+len(ic.clock):])
+	if cell.tone == "" {
+		return text
+	}
+	return toneStyle(cell.tone).Render(text)
+}
+
+func renderQuotaRow(row quotaRow, wide bool, width int, plain bool) string {
+	if plain {
+		raw := quotaRowWide(row.label.text, row.fiveHour.text, row.weekly.text, wide)
+		return styleLine("", raw, width, true)
+	}
+	lw, fw := quotaColumnWidths(wide)
+	var line string
+	switch {
+	case row.weekly.text != "":
+		line = renderQuotaCell(row.label, lw, true) +
+			renderQuotaCell(row.fiveHour, fw, true) +
+			renderQuotaCell(row.weekly, 0, false)
+	case row.fiveHour.text != "":
+		line = renderQuotaCell(row.label, lw, true) +
+			renderQuotaCell(row.fiveHour, 0, false)
+	default:
+		line = renderQuotaCell(row.label, 0, false)
+	}
+	return ansi.Truncate(line, max(1, width), "…")
 }
 
 func renderHeader(width int, active tab, activityCount int, alertTone, version string, plain bool, ic iconSet) string {
@@ -510,22 +576,19 @@ func (m *Model) renderQuotaColumn(colW, maxH, startY int, plain bool, usage []sc
 				add("dim", r.Source)
 				lastSource = r.Source
 			}
-			line, tone := meterLineWidth(r, m.now, wideQuota, ic)
-			if s.failed {
-				tone = "dim"
-			}
+			textRow, barRow, hasBar := quotaMeterRows(r, m.now, wideQuota, ic, s.failed)
 			y := startY + len(lines)
 			visible := plain || len(lines) < maxH
 			hasQuotaRows = hasQuotaRows || visible
 			tier := quotaFreshnessTier(r.Observed, m.now)
 			showQuotaKey = showQuotaKey || (visible && tier > 0)
-			labelWidth := ansi.StringWidth(hooks.Safe(meterDisplayLabel(r, m.now, ic)))
+			labelWidth := ansi.StringWidth(hooks.Safe(textRow.label.text))
 			if !plain && visible && m.hovering && m.pointer.Y == y && m.pointer.X >= 0 && m.pointer.X < min(labelWidth, colW) {
 				hoverFooter = quotaLastSeen(r.Observed, m.now)
 			}
-			lines = append(lines, styleQuotaLine(tone, line, colW, plain, ic, tier))
-			if bar, ok := quotaBarLineWidth(r, wideQuota, ic); ok {
-				add(tone, bar)
+			lines = append(lines, renderQuotaRow(textRow, wideQuota, colW, plain))
+			if hasBar {
+				lines = append(lines, renderQuotaRow(barRow, wideQuota, colW, plain))
 			}
 		}
 	}
