@@ -55,6 +55,7 @@ func emit(path string, args []string) error {
 	fs := flag.NewFlagSet("emit", flag.ContinueOnError)
 	agent := fs.String("agent", "", "agent name")
 	event := fs.String("event", "", "hook name")
+	fs.Bool("managed", false, "installed by agentdash setup")
 	node := fs.String("node", "", "optional node label")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -85,6 +86,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if len(os.Args) > 1 && (os.Args[1] == "setup" || os.Args[1] == "uninstall") {
+		user, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		return configure(os.Args[1], home, user, os.Args[2:], os.Stdin)
+	}
 	dir := filepath.Join(home, "sessions")
 	if len(os.Args) == 2 && os.Args[1] == "doctor" {
 		_, err := exec.LookPath("agy")
@@ -100,7 +108,7 @@ func run() error {
 		for _, provider := range hooks.Providers(home, h) {
 			fmt.Println(provider.Name, provider.Status(), provider.Path)
 		}
-		fmt.Println("See docs/hooks.md for connection instructions. Restart agents after changes.")
+		fmt.Println("Run agentdash setup --dry-run to preview missing hooks. Restart agents after changes.")
 		return nil
 	}
 	clearFile := flag.Bool("clear", false, "truncate shared spool and exit")
