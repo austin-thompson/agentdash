@@ -8,18 +8,18 @@ A terminal dashboard for keeping an eye on AI agents in a 40–50 column split. 
 <summary>Plain-text preview (<code>--plain-icons</code>)</summary>
 
 ```text
- Overview | Activity (2) | Usage        AGENTDASH v0.8.1
+ Overview | Activity (2) | Usage        AGENTDASH v0.8.2
 ────────────────────────────────────────────────────────
 QUOTA · remaining / reset
 Provider        5h           Weekly
 ────────────────────────────────────────────────────────
 Google (Antigravity)
-  Gemini        41% / 3h56m  84% / 6d16h
+  Gemini         41% / 3h56m   84% / 6d16h
                 ████░░░░░░   ████████░░
-  Claude/GPT    100% / —     100% / —
+  Claude/GPT    100% / —      100% / —
                 ██████████   ██████████
 OpenAI (Codex)
-  Codex •       72% / 1h42m  63% / 3d08h
+  Codex •        72% / 1h42m   63% / 3d08h
                 ███████░░░   ██████░░░░
 Last seen  • 10m+  •• 1h+  ••• 6h+
 

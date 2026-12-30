@@ -58,16 +58,31 @@ type quotaRow struct {
 	label, fiveHour, weekly quotaCell
 }
 
-func quotaColumnWidths(wide bool) (int, int) {
-	if wide {
-		return 17, 14
-	}
-	return 15, 12
+type quotaLayout struct {
+	labelW   int
+	fiveW    int
+	barWidth int
 }
 
-func quotaRowWide(label, fiveHour, weekly string, wide bool) string {
-	lw, fw := quotaColumnWidths(wide)
-	return strings.TrimRight(fmt.Sprintf("%-*s %-*s %s", lw, label, fw, fiveHour, weekly), " ")
+func quotaLayoutFor(colW int, plain bool) quotaLayout {
+	if plain {
+		if colW >= 42 {
+			return quotaLayout{labelW: 15, fiveW: 12, barWidth: 10}
+		}
+		return quotaLayout{labelW: 14, fiveW: 12, barWidth: 10}
+	}
+	switch {
+	case colW >= 46:
+		return quotaLayout{labelW: 17, fiveW: 14, barWidth: 12}
+	case colW >= 42:
+		return quotaLayout{labelW: 15, fiveW: 13, barWidth: 12}
+	default:
+		return quotaLayout{labelW: 14, fiveW: 12, barWidth: 10}
+	}
+}
+
+func (l quotaLayout) formatRow(label, fiveHour, weekly string) string {
+	return strings.TrimRight(fmt.Sprintf("%-*s %-*s %s", l.labelW, label, l.fiveW, fiveHour, weekly), " ")
 }
 
 func quotaFreshnessTier(observed, now time.Time) int {
@@ -163,7 +178,7 @@ func quotaWindowTone(value float64, reset string) string {
 	return ""
 }
 
-func quotaMeterRows(r schema.Meter, now time.Time, wide bool, ic iconSet, failed bool) (quotaRow, quotaRow, bool) {
+func quotaMeterRows(r schema.Meter, now time.Time, layout quotaLayout, ic iconSet, failed bool) (quotaRow, quotaRow, bool) {
 	label := meterDisplayLabel(r, now, ic)
 	if r.Status == "missing" {
 		return quotaRow{
@@ -182,10 +197,6 @@ func quotaMeterRows(r schema.Meter, now time.Time, wide bool, ic iconSet, failed
 		}, quotaRow{}, false
 	}
 
-	barWidth := 10
-	if wide {
-		barWidth = 12
-	}
 	textRow := quotaRow{
 		label:    quotaCell{text: label, tone: quotaFreshnessTone(quotaFreshnessTier(r.Observed, now))},
 		fiveHour: quotaCell{text: "—"},
@@ -198,8 +209,8 @@ func quotaMeterRows(r schema.Meter, now time.Time, wide bool, ic iconSet, failed
 			reset = duration(w.Reset.Sub(now))
 		}
 		tone := quotaWindowTone(w.Value, reset)
-		cell := quotaCell{text: fmt.Sprintf("%.0f%% / %s", w.Value, reset), tone: tone}
-		bar := quotaCell{text: quotaBar(w.Value, barWidth, ic), tone: tone}
+		cell := quotaCell{text: fmt.Sprintf("%3.0f%% / %s", w.Value, reset), tone: tone}
+		bar := quotaCell{text: quotaBar(w.Value, layout.barWidth, ic), tone: tone}
 		switch w.Name {
 		case "5h":
 			textRow.fiveHour, barRow.fiveHour = cell, bar
@@ -278,8 +289,9 @@ func meterLine(r schema.Meter, now time.Time) (string, string) {
 	if r.Usage != nil {
 		return usageMeterLine(r, 0)
 	}
-	row, _, _ := quotaMeterRows(r, now, false, plainIcons, false)
-	return quotaRowWide(row.label.text, row.fiveHour.text, row.weekly.text, false), row.label.tone
+	layout := quotaLayoutFor(0, true)
+	row, _, _ := quotaMeterRows(r, now, layout, plainIcons, false)
+	return layout.formatRow(row.label.text, row.fiveHour.text, row.weekly.text), row.label.tone
 }
 
 func toneStyle(tone string) lipgloss.Style {
@@ -332,20 +344,19 @@ func renderQuotaCell(cell quotaCell, minWidth int, sep bool) string {
 	return toneStyle(cell.tone).Render(text)
 }
 
-func renderQuotaRow(row quotaRow, wide bool, width int, plain bool) string {
+func renderQuotaRow(row quotaRow, layout quotaLayout, width int, plain bool) string {
 	if plain {
-		raw := quotaRowWide(row.label.text, row.fiveHour.text, row.weekly.text, wide)
+		raw := layout.formatRow(row.label.text, row.fiveHour.text, row.weekly.text)
 		return styleLine("", raw, width, true)
 	}
-	lw, fw := quotaColumnWidths(wide)
 	var line string
 	switch {
 	case row.weekly.text != "":
-		line = renderQuotaCell(row.label, lw, true) +
-			renderQuotaCell(row.fiveHour, fw, true) +
+		line = renderQuotaCell(row.label, layout.labelW, true) +
+			renderQuotaCell(row.fiveHour, layout.fiveW, true) +
 			renderQuotaCell(row.weekly, 0, false)
 	case row.fiveHour.text != "":
-		line = renderQuotaCell(row.label, lw, true) +
+		line = renderQuotaCell(row.label, layout.labelW, true) +
 			renderQuotaCell(row.fiveHour, 0, false)
 	default:
 		line = renderQuotaCell(row.label, 0, false)
@@ -545,7 +556,7 @@ func (m *Model) render(plain bool) string {
 
 func (m *Model) renderQuotaColumn(colW, maxH, startY int, plain bool, usage []schema.Meter, showRules bool, reserveBottom int, ic iconSet) ([]string, string) {
 	var lines []string
-	wideQuota := !plain && colW >= 46
+	layout := quotaLayoutFor(colW, plain)
 	hasQuotaRows := false
 	showQuotaKey := false
 	hoverFooter := ""
@@ -554,9 +565,9 @@ func (m *Model) renderQuotaColumn(colW, maxH, startY int, plain bool, usage []sc
 	}
 	add("head", "QUOTA · remaining / reset")
 	if plain {
-		add("head", quotaRowWide("", "5h", "Weekly", false))
+		add("head", layout.formatRow("", "5h", "Weekly"))
 	} else {
-		add("colhead", quotaRowWide("Provider", "5h", "Weekly", wideQuota))
+		add("colhead", layout.formatRow("Provider", "5h", "Weekly"))
 		if showRules {
 			add("dim", strings.Repeat("─", max(1, colW)))
 		}
@@ -576,7 +587,7 @@ func (m *Model) renderQuotaColumn(colW, maxH, startY int, plain bool, usage []sc
 				add("dim", r.Source)
 				lastSource = r.Source
 			}
-			textRow, barRow, hasBar := quotaMeterRows(r, m.now, wideQuota, ic, s.failed)
+			textRow, barRow, hasBar := quotaMeterRows(r, m.now, layout, ic, s.failed)
 			y := startY + len(lines)
 			visible := plain || len(lines) < maxH
 			hasQuotaRows = hasQuotaRows || visible
@@ -586,9 +597,9 @@ func (m *Model) renderQuotaColumn(colW, maxH, startY int, plain bool, usage []sc
 			if !plain && visible && m.hovering && m.pointer.Y == y && m.pointer.X >= 0 && m.pointer.X < min(labelWidth, colW) {
 				hoverFooter = quotaLastSeen(r.Observed, m.now)
 			}
-			lines = append(lines, renderQuotaRow(textRow, wideQuota, colW, plain))
+			lines = append(lines, renderQuotaRow(textRow, layout, colW, plain))
 			if hasBar {
-				lines = append(lines, renderQuotaRow(barRow, wideQuota, colW, plain))
+				lines = append(lines, renderQuotaRow(barRow, layout, colW, plain))
 			}
 		}
 	}
