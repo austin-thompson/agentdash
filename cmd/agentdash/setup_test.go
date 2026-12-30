@@ -9,6 +9,13 @@ import (
 )
 
 func TestConfigure(t *testing.T) {
+	bin := t.TempDir()
+	for _, name := range []string{"agentdash", "agentdash.exe"} {
+		if err := os.WriteFile(filepath.Join(bin, name), nil, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
 	home, user := t.TempDir(), t.TempDir()
 	run := func(action, answer string, args ...string) {
 		t.Helper()

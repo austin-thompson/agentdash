@@ -731,9 +731,9 @@ func (m *Model) renderActivitySection(colW, availH, startX, startY int, showRule
 		}
 		if len(m.hookStatus) > 0 && !m.seen && !m.readFailed {
 			if m.needsHooks {
-				add("WAITING", "Run agentdash doctor")
+				add("WAITING", "Run agentdash setup or agentdash doctor")
 			} else {
-				add("dim", "Waiting for activity")
+				add("dim", "Waiting for activity (unverified)")
 			}
 			for _, line := range m.hookStatus {
 				if len(lines) < availH {

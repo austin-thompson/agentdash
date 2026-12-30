@@ -66,7 +66,7 @@ To install on your Go binary path, run `CGO_ENABLED=0 go install ./cmd/agentdash
 
 ## Use
 
-Meters work independently of hooks. [Connect the activity feed](docs/hooks.md) to see events. On launch, the viewer backfills the last 15 minutes from the tail of the event spool (without ringing the bell) so in-flight sessions and recent activity appear immediately.
+Meters work independently of hooks. Run `agentdash setup --dry-run`, then `agentdash setup` to [connect the activity feed](docs/hooks.md). Restart agents, approve trusted hooks and check `agentdash doctor` after a turn. On launch, the viewer backfills the last 15 minutes from the tail of the event spool (without ringing the bell) so in-flight sessions and recent activity appear immediately.
 
 - `agentdash --verbose` includes reads, model invocations and tool completions. Toggle with **v**. All events update session state.
 - `agentdash --bell` rings on entry to waiting or error. Toggle with **b** and acknowledge the highest-priority displayed alert (`ERROR` before `WAITING`) with **d**.

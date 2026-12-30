@@ -631,7 +631,7 @@ func TestEmptyHookGuidance(t *testing.T) {
 		lines, _ := m.renderActivitySection(48, 8, 0, 0, false, true, plainIcons)
 		return strings.Join(lines, " ")
 	}
-	if got := render(); !strings.Contains(got, "agentdash doctor") || strings.Count(got, "Missing hooks") != 2 {
+	if got := render(); !strings.Contains(got, "agentdash setup") || strings.Count(got, "Missing hooks") != 2 {
 		t.Fatal(got)
 	}
 	m.needsHooks = false

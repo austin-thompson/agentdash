@@ -117,3 +117,20 @@ func TestStartRecent(t *testing.T) {
 		t.Fatalf("live read after StartRecent = (%v, %v)", next, err)
 	}
 }
+
+func TestLastEvents(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "feed")
+	now := time.Now().UTC()
+	for i, id := range []string{"codex", "agy", "codex"} {
+		if err := Append(path, schema.Event{TS: now.Add(-time.Duration(i) * time.Hour), Session: "demo", Agent: id, Event: "Stop"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	last, err := LastEvents(path)
+	if err != nil || !last["codex"].Equal(now) || !last["agy"].Equal(now.Add(-time.Hour)) {
+		t.Fatal(last, err)
+	}
+	if _, err := LastEvents(t.TempDir()); err == nil {
+		t.Fatal("accepted directory")
+	}
+}

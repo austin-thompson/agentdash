@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -58,20 +59,28 @@ func (p Provider) args(event string) string {
 	return " emit --agent " + p.ID + " --event " + event
 }
 
-func (p Provider) matches(item any, event string) bool {
-	obj, _ := item.(object)
-	cmd, _ := obj["command"].(string)
+func (p Provider) executable(cmd, event string) string {
 	exe, tail, ok := strings.Cut(cmd, p.args(event))
-	if !ok || obj["type"] != "command" || (tail != "" && tail != " --managed" && !strings.HasPrefix(tail, " --node ")) {
-		return false
+	if !ok || (tail != "" && tail != " --managed" && !strings.HasPrefix(tail, " --node ")) {
+		return ""
 	}
-	name := filepath.Base(strings.Trim(exe, "\""))
-	return name == "agentdash" || name == "agentdash.exe"
+	if strings.HasPrefix(exe, "\"") && strings.HasSuffix(exe, "\"") && len(exe) > 1 {
+		exe = exe[1 : len(exe)-1]
+	} else if strings.ContainsAny(exe, " \"") {
+		return ""
+	}
+	name := filepath.Base(exe)
+	if name != "agentdash" && name != "agentdash.exe" {
+		return ""
+	}
+	return exe
 }
 
 const Configured = "Configured"
 
-func (p Provider) Status() string {
+func (p Provider) Status() string { return p.status(exec.LookPath) }
+
+func (p Provider) status(lookup func(string) (string, error)) string {
 	root, _, err := read(p.Path)
 	if os.IsNotExist(err) {
 		return "Missing hooks"
@@ -89,11 +98,21 @@ func (p Provider) Status() string {
 	if len(found) < len(p.Events) {
 		return "Incomplete hooks"
 	}
+	checked := map[string]bool{}
+	for _, exe := range found {
+		if checked[exe] {
+			continue
+		}
+		checked[exe] = true
+		if _, err := lookup(exe); err != nil {
+			return "Executable missing"
+		}
+	}
 	return Configured
 }
 
-func (p Provider) inspect(root object) (map[string]bool, error) {
-	found := map[string]bool{}
+func (p Provider) inspect(root object) (map[string]string, error) {
+	found := map[string]string{}
 	invalid := errors.New("invalid hook group or handler")
 
 	var groups []any
@@ -130,13 +149,15 @@ func (p Provider) inspect(root object) (map[string]bool, error) {
 					if !ok || cmd["type"] == nil {
 						return nil, invalid
 					}
-					if cmd["type"] == "command" {
-						if text, _ := cmd["command"].(string); text == "" {
-							return nil, invalid
-						}
+					if cmd["type"] != "command" {
+						continue
 					}
-					if p.matches(item, event) {
-						found[event] = true
+					text, _ := cmd["command"].(string)
+					if text == "" {
+						return nil, invalid
+					}
+					if exe := p.executable(text, event); exe != "" {
+						found[event] = exe
 					}
 				}
 			}
