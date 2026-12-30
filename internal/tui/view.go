@@ -729,7 +729,18 @@ func (m *Model) renderActivitySection(colW, availH, startX, startY int, showRule
 		if showRules {
 			add("dim", strings.Repeat("─", max(1, colW)))
 		}
-		if showEmpty {
+		if len(m.hookStatus) > 0 && !m.seen && !m.readFailed {
+			if m.needsHooks {
+				add("WAITING", "Run agentdash doctor")
+			} else {
+				add("dim", "Waiting for activity")
+			}
+			for _, line := range m.hookStatus {
+				if len(lines) < availH {
+					add("dim", line)
+				}
+			}
+		} else if showEmpty {
 			add("dim", "No activity yet")
 		}
 		return lines, ""

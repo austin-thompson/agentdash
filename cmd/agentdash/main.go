@@ -89,15 +89,18 @@ func run() error {
 	if len(os.Args) == 2 && os.Args[1] == "doctor" {
 		_, err := exec.LookPath("agy")
 		fmt.Println("agy on PATH", err == nil)
-		for _, p := range []string{dir, filepath.Join(home, "hooks.json"), path} {
+		for _, p := range []string{dir, path} {
 			_, err = os.Stat(p)
 			fmt.Println(p, err == nil)
 		}
-		if h, err := os.UserHomeDir(); err == nil {
-			p := filepath.Join(h, ".gemini", "config", "hooks.json")
-			_, err = os.Stat(p)
-			fmt.Println(p, err == nil)
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return err
 		}
+		for _, provider := range hooks.Providers(home, h) {
+			fmt.Println(provider.Name, provider.Status(), provider.Path)
+		}
+		fmt.Println("See docs/hooks.md for connection instructions. Restart agents after changes.")
 		return nil
 	}
 	clearFile := flag.Bool("clear", false, "truncate shared spool and exit")

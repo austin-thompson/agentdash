@@ -622,3 +622,20 @@ func TestStatusBarPulseSyncScrollAndSpoolError(t *testing.T) {
 		t.Fatalf("expected spool read error pill without r retry in status bar, got %q", got)
 	}
 }
+
+func TestEmptyHookGuidance(t *testing.T) {
+	m := New("", "", false, false)
+	m.codexHome, m.userHome = t.TempDir(), t.TempDir()
+	m.checkHooks()
+	render := func() string {
+		lines, _ := m.renderActivitySection(48, 8, 0, 0, false, true, plainIcons)
+		return strings.Join(lines, " ")
+	}
+	if got := render(); !strings.Contains(got, "agentdash doctor") || strings.Count(got, "Missing hooks") != 2 {
+		t.Fatal(got)
+	}
+	m.needsHooks = false
+	if got := render(); !strings.Contains(got, "Waiting for activity") {
+		t.Fatal(got)
+	}
+}

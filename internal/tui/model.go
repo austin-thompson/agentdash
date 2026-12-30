@@ -2,6 +2,7 @@ package tui
 
 import (
 	"agentdash/internal/adapters"
+	"agentdash/internal/hooks"
 	"agentdash/internal/schema"
 	"agentdash/internal/sessions"
 	"agentdash/internal/spool"
@@ -31,6 +32,8 @@ const (
 const tabCount = 3
 
 type Model struct {
+	hookStatus                      []string
+	needsHooks                      bool
 	sources                         []source
 	reader                          *spool.Reader
 	states                          sessions.Table
@@ -208,10 +211,21 @@ func (m *Model) switchTab(next tab) {
 	}
 }
 
+func (m *Model) checkHooks() {
+	m.hookStatus = nil
+	m.needsHooks = false
+	for _, p := range hooks.Providers(m.codexHome, m.userHome) {
+		status := p.Status()
+		m.needsHooks = m.needsHooks || status != hooks.Configured
+		m.hookStatus = append(m.hookStatus, p.Name+"  "+status)
+	}
+}
+
 func (m *Model) Start() error {
 	if m.demo {
 		return nil
 	}
+	m.checkHooks()
 	events, err := m.reader.StartRecent(15*time.Minute, m.now)
 	if err != nil {
 		return err
@@ -307,6 +321,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				break
 			}
 			m.nextTitles = time.Time{}
+			m.checkHooks()
 			for i := range m.sources {
 				m.sources[i].next = time.Time{}
 			}
