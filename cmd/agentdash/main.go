@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"time"
 )
 
 var version = ""
@@ -95,20 +96,40 @@ func run() error {
 	}
 	dir := filepath.Join(home, "sessions")
 	if len(os.Args) == 2 && os.Args[1] == "doctor" {
-		_, err := exec.LookPath("agy")
-		fmt.Println("agy on PATH", err == nil)
-		for _, p := range []string{dir, path} {
-			_, err = os.Stat(p)
-			fmt.Println(p, err == nil)
+		for _, name := range []string{"agentdash", "codex", "agy"} {
+			exe, err := exec.LookPath(name)
+			if err != nil {
+				exe = "missing"
+			}
+			fmt.Println(name, "on PATH:", exe)
 		}
+		_, statErr := os.Stat(dir)
+		fmt.Println("Codex sessions", dir, statErr == nil)
+		last, spoolErr := spool.LastEvents(path)
+		fmt.Println("Event spool readable and writable:", spoolErr == nil, path)
 		h, err := os.UserHomeDir()
 		if err != nil {
 			return err
 		}
+		needsSetup := false
 		for _, provider := range hooks.Providers(home, h) {
-			fmt.Println(provider.Name, provider.Status(), provider.Path)
+			seen := "unverified"
+			if spoolErr != nil {
+				seen = "unavailable"
+			} else if ts, ok := last[provider.ID]; ok {
+				seen = ts.Local().Format(time.RFC3339)
+			}
+			status := provider.Status()
+			needsSetup = needsSetup || status != hooks.Configured
+			fmt.Printf("%s  %s  last event: %s  %s\n", provider.Name, status, seen, provider.Path)
 		}
-		fmt.Println("Run agentdash setup --dry-run to preview missing hooks. Restart agents after changes.")
+		if spoolErr != nil {
+			return fmt.Errorf("check spool permissions: %w", spoolErr)
+		}
+		if needsSetup {
+			fmt.Println("Check PATH and hook commands for missing executables. Review invalid JSON before setup.")
+			fmt.Println("Run agentdash setup --dry-run to preview missing hooks. Restart agents after changes.")
+		}
 		return nil
 	}
 	clearFile := flag.Bool("clear", false, "truncate shared spool and exit")

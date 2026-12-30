@@ -183,3 +183,20 @@ func (r *Reader) Read() (events []schema.Event, err error) {
 	})
 	return
 }
+
+// LastEvents checks read/write access and scans the retained spool without
+// advancing the dashboard reader or writing synthetic activity.
+func LastEvents(path string) (map[string]time.Time, error) {
+	r := Reader{Path: path}
+	events, err := r.Read()
+	if err != nil {
+		return nil, err
+	}
+	last := map[string]time.Time{}
+	for _, e := range events {
+		if e.TS.After(last[e.Agent]) {
+			last[e.Agent] = e.TS
+		}
+	}
+	return last, nil
+}

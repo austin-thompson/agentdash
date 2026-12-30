@@ -63,7 +63,7 @@ func (p Provider) Plan(remove bool) (Change, error) {
 			} else {
 				group[event] = kept
 			}
-		} else if !found[event] {
+		} else if found[event] == "" {
 			group[event] = append(entries, managed)
 			changed = true
 		}
