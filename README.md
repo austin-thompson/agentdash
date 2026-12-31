@@ -1,5 +1,7 @@
 # agentdash
 
+> **Archived (2026-12-31):** This repository is archived and no longer actively maintained. Its daily quota and session-monitoring workflow has been superseded by [OpenCode](https://opencode.ai/) with [opencode-quota](https://github.com/slkiser/opencode-quota).
+
 A terminal dashboard for keeping an eye on AI agents in a 40–50 column split. See remaining quota, spot permission requests and follow local tool activity without leaving the terminal.
 
 ![agentdash interactive dashboard](docs/screenshot.png)
